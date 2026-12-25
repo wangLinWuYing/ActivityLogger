@@ -94,8 +94,21 @@ private struct GeneralSettingsTab: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+        } else if Settings.needsBackupReminder(
+          lastBackup: settings.lastBackupDate, hasLogs: storage.totalBytes > 0)
+        {
+          Label(
+            settings.lastBackupDate == nil
+              ? "尚未导出过加密备份。建议定期导出 .albak，以防换机或重装导致密钥丢失。"
+              : "距离上次加密备份已超过 30 天（上次：\(settings.lastBackupDate!.dayKey)），建议重新导出。",
+            systemImage: "exclamationmark.circle"
+          )
+          .font(.caption)
+          .foregroundStyle(.orange)
+          .fixedSize(horizontal: false, vertical: true)
         } else {
-          Text("备份使用你的口令加密（.albak），换机导入时自动用新机器钥匙串密钥重加密。")
+          let lastText = settings.lastBackupDate.map { "上次备份：\($0.dayKey)。" } ?? ""
+          Text("\(lastText)备份使用你的口令加密（.albak），换机导入时自动用新机器钥匙串密钥重加密。")
             .font(.caption)
             .foregroundStyle(.secondary)
         }
@@ -154,6 +167,7 @@ private struct GeneralSettingsTab: View {
       busy = false
       switch result {
       case .success(let count):
+        settings.lastBackupDate = Date()
         backupMessage = "已导出 \(count) 条记录到 \(url.lastPathComponent)。"
       case .failure(let error):
         backupMessage = "导出失败：\(error.localizedDescription)"

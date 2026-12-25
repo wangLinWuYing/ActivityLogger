@@ -326,4 +326,40 @@ extension ActivityTests {
     XCTAssertEqual(found.files.map(\.lastPathComponent), ["2026-08-01.al2"])
     XCTAssertEqual(found.bytes, Int64("old-log".utf8.count))
   }
+
+  func testExtendedPeriodsRecentProjectsAndBackupReminder() {
+    let last7 = Period.last7Days.range(now)
+    XCTAssertEqual(last7.days.count, 7)
+    XCTAssertEqual(last7.days.last?.dayKey, "2026-12-25")
+    XCTAssertEqual(Period.last7Days.previousRange(for: last7).days.count, 7)
+
+    let last30 = Period.last30Days.range(now)
+    XCTAssertEqual(last30.days.count, 30)
+    XCTAssertEqual(Period.last30Days.previousRange(for: last30).days.count, 30)
+
+    let year = Period.year.range(now)
+    XCTAssertEqual(year.days.count, 365)
+    XCTAssertEqual(year.start.dayKey, "2026-01-01")
+
+    let rows: [Activity] = [
+      Activity(
+        date: now.addingTimeInterval(-3600), kind: .journal, app: "", keys: 0, seconds: 600,
+        project: "旧项目", note: ""),
+      Activity(
+        date: now.addingTimeInterval(-600), kind: .journal, app: "", keys: 0, seconds: 600,
+        project: "新项目", note: ""),
+      Activity(
+        date: now, kind: .journal, app: "", keys: 0, seconds: 300, project: "旧项目", note: ""),
+    ]
+    XCTAssertEqual(StatsStore.extractRecentProjects(from: rows), ["旧项目", "新项目"])
+
+    XCTAssertFalse(Settings.needsBackupReminder(lastBackup: nil, hasLogs: false, now: now))
+    XCTAssertTrue(Settings.needsBackupReminder(lastBackup: nil, hasLogs: true, now: now))
+    XCTAssertFalse(
+      Settings.needsBackupReminder(
+        lastBackup: now.addingTimeInterval(-10 * 86_400), hasLogs: true, now: now))
+    XCTAssertTrue(
+      Settings.needsBackupReminder(
+        lastBackup: now.addingTimeInterval(-31 * 86_400), hasLogs: true, now: now))
+  }
 }

@@ -3,6 +3,7 @@ import Foundation
 final class StatsStore: ObservableObject {
   static let shared = StatsStore()
   @Published private(set) var today = Totals()
+  @Published private(set) var recentProjects: [String] = []
   @Published private(set) var warning: String?
   @Published private(set) var lastError: String?
   private var day = ""
@@ -20,10 +21,40 @@ final class StatsStore: ObservableObject {
       self.today = Summary(snapshot.rows).totals
       self.warning = snapshot.warning
     }
+    refreshRecentProjects(now: now, directory: directory)
+  }
+
+  private func refreshRecentProjects(now: Date, directory: String) {
+    let interval = Period.last30Days.range(now)
+    LogWriter.shared.read(interval) { history in
+      guard self.path == directory else { return }
+      self.recentProjects = Self.extractRecentProjects(from: history.rows)
+    }
+  }
+
+  static func extractRecentProjects(from rows: [Activity], limit: Int = 8) -> [String] {
+    var seen = Set<String>()
+    var list: [String] = []
+    for row in rows.sorted(by: { $0.date > $1.date }) {
+      guard row.kind == .journal else { continue }
+      let name = row.project.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !name.isEmpty, seen.insert(name).inserted else { continue }
+      list.append(name)
+      if list.count >= limit { break }
+    }
+    return list
   }
 
   func accept(_ event: LogEvent) {
     if lastError?.hasPrefix("加密保存失败") == true { lastError = nil }
+    if event.type == "journal",
+      let name = event.project?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !name.isEmpty
+    {
+      recentProjects.removeAll { $0 == name }
+      recentProjects.insert(name, at: 0)
+      if recentProjects.count > 8 { recentProjects = Array(recentProjects.prefix(8)) }
+    }
     if day != Date().dayKey || path != Settings.shared.logDirectory {
       restore()
       return

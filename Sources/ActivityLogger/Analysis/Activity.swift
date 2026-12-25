@@ -106,13 +106,17 @@ struct Totals {
 enum Period: String, CaseIterable {
   case day = "日"
   case week = "周"
+  case last7Days = "近7天"
   case month = "月"
+  case last30Days = "近30天"
+  case year = "本年"
 
   var unit: Calendar.Component {
     switch self {
     case .day: return .day
-    case .week: return .weekOfYear
-    case .month: return .month
+    case .week, .last7Days: return .weekOfYear
+    case .month, .last30Days: return .month
+    case .year: return .year
     }
   }
 
@@ -122,7 +126,47 @@ enum Period: String, CaseIterable {
     return cal
   }
 
-  func range(_ date: Date) -> DateInterval { Self.calendar.dateInterval(of: unit, for: date)! }
+  func range(_ date: Date) -> DateInterval {
+    let cal = Self.calendar
+    switch self {
+    case .day, .week, .month, .year:
+      return cal.dateInterval(of: unit, for: date)!
+    case .last7Days:
+      let endDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: date))!
+      let startDay = cal.date(byAdding: .day, value: -7, to: endDay)!
+      return DateInterval(start: startDay, end: endDay)
+    case .last30Days:
+      let endDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: date))!
+      let startDay = cal.date(byAdding: .day, value: -30, to: endDay)!
+      return DateInterval(start: startDay, end: endDay)
+    }
+  }
+
+  func previousRange(for current: DateInterval) -> DateInterval {
+    let cal = Self.calendar
+    switch self {
+    case .day, .week, .month, .year:
+      return range(current.start.addingTimeInterval(-1))
+    case .last7Days:
+      let start = cal.date(byAdding: .day, value: -7, to: current.start)!
+      return DateInterval(start: start, end: current.start)
+    case .last30Days:
+      let start = cal.date(byAdding: .day, value: -30, to: current.start)!
+      return DateInterval(start: start, end: current.start)
+    }
+  }
+
+  func step(_ date: Date, by amount: Int) -> Date {
+    let cal = Self.calendar
+    switch self {
+    case .last7Days:
+      return cal.date(byAdding: .day, value: amount * 7, to: date) ?? date
+    case .last30Days:
+      return cal.date(byAdding: .day, value: amount * 30, to: date) ?? date
+    case .day, .week, .month, .year:
+      return cal.date(byAdding: unit, value: amount, to: date) ?? date
+    }
+  }
 }
 
 extension DateInterval {

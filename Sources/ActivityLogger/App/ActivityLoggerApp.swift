@@ -31,6 +31,8 @@ struct ActivityLoggerApp: App {
     Window("活动中心", id: "activity") {
       Dashboard()
         .environmentObject(settings)
+        .environmentObject(stats)
+        .environmentObject(storage)
     }
     .defaultSize(width: 1000, height: 720)
     .windowResizability(.contentMinSize)

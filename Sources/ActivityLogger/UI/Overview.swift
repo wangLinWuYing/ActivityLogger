@@ -3,9 +3,14 @@ import SwiftUI
 
 struct Overview: View {
   let report: Report
-  let isDay: Bool
+  let period: Period
   let selectDay: (Date) -> Void
+  let selectApp: (String) -> Void
+  let selectCategory: (String) -> Void
   @EnvironmentObject var settings: Settings
+  @State private var showAllFocusBlocks = false
+
+  private var isDay: Bool { period == .day }
   private var summary: Summary { report.summary }
   private var totals: Totals { summary.totals }
   private var days: [Date] { report.period.days }
@@ -41,7 +46,12 @@ struct Overview: View {
           )
           .padding(.vertical, 25)
         } else {
-          if !isDay {
+          if period == .year {
+            panel("年度活动热力图", hint: "52 周视图 · 点击日期查看时间轴") {
+              yearHeatmap
+              heatmapLegend
+            }
+          } else if !isDay {
             panel("每日操作趋势", hint: "双击、剪贴板变化和输入段数之和") {
               Chart(days, id: \.self) { day in
                 BarMark(
@@ -80,8 +90,51 @@ struct Overview: View {
                 .frame(height: 148)
             }
           }
+          if !summary.focusBlocks.isEmpty {
+            let sortedBlocks = summary.focusBlocks.sorted { $0.start > $1.start }
+            let visibleBlocks = showAllFocusBlocks ? sortedBlocks : Array(sortedBlocks.prefix(6))
+            panel(
+              "专注时段",
+              hint: "共 \(sortedBlocks.count) 段 · 累计 \(durationText(summary.focusSeconds)) · 点击查看当天"
+            ) {
+              VStack(spacing: 6) {
+                ForEach(visibleBlocks) { block in
+                  Button {
+                    selectDay(block.start)
+                  } label: {
+                    HStack(spacing: 10) {
+                      Image(systemName: "scope").foregroundStyle(.green)
+                      Text(formatFocusRange(block))
+                        .font(.callout.monospacedDigit())
+                      Text(block.category)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.indigo.opacity(0.12), in: Capsule())
+                      Spacer()
+                      Text(durationText(block.duration))
+                        .foregroundStyle(.secondary).monospacedDigit()
+                      Image(systemName: "chevron.right")
+                        .font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 4).padding(.horizontal, 6)
+                    .contentShape(Rectangle())
+                  }
+                  .buttonStyle(.plain)
+                }
+                if sortedBlocks.count > 6 {
+                  HStack {
+                    Spacer()
+                    Button(showAllFocusBlocks ? "收起" : "展开全部 \(sortedBlocks.count) 段") {
+                      showAllFocusBlocks.toggle()
+                    }
+                    .buttonStyle(.link).font(.caption)
+                  }
+                }
+              }
+            }
+          }
           HStack(alignment: .top, spacing: 14) {
-            panel("应用分类", hint: "可在「设置 → 权限与忽略」调整规则") {
+            panel("应用分类", hint: "点击下钻到时间轴") {
               if summary.categories.isEmpty {
                 Text("暂无可归类记录").foregroundStyle(.secondary)
               }
@@ -91,34 +144,32 @@ struct Overview: View {
                   totals.sampled
                   ? Double(row.active) / Double(max(1, totals.active))
                   : Double(row.operations) / Double(max(1, totals.operations))
-                VStack(spacing: 5) {
-                  HStack {
-                    Text(name).lineLimit(1)
-                    Spacer()
-                    Text("\(row.operations) 次").foregroundStyle(.secondary)
-                    if totals.sampled && row.active > 0 { Text(durationText(row.active)) }
+                Button {
+                  selectCategory(name)
+                } label: {
+                  VStack(spacing: 5) {
+                    HStack {
+                      Text(name).lineLimit(1)
+                      Spacer()
+                      Text("\(row.operations) 次").foregroundStyle(.secondary)
+                      if totals.sampled && row.active > 0 { Text(durationText(row.active)) }
+                      Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    ProgressView(value: fraction).tint(.indigo)
                   }
-                  ProgressView(value: fraction).tint(.indigo)
+                  .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
               }
             }
-            if !isDay {
+            if !isDay && period != .year {
               panel("活动热力图", hint: "点击日期查看时间轴") {
                 calendarGrid
-                HStack(spacing: 4) {
-                  Spacer()
-                  Text("少").font(.caption2).foregroundStyle(.secondary)
-                  ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { w in
-                    RoundedRectangle(cornerRadius: 2)
-                      .fill(w == 0 ? Color.secondary.opacity(0.12) : Color.indigo.opacity(0.2 + w * 0.8))
-                      .frame(width: 10, height: 10)
-                  }
-                  Text("多").font(.caption2).foregroundStyle(.secondary)
-                }
+                heatmapLegend
               }
             }
           }
-          panel("应用排行", hint: totals.sampled ? "按活跃时长" : "按操作量") {
+          panel("应用排行", hint: (totals.sampled ? "按活跃时长" : "按操作量") + " · 点击下钻到时间轴") {
             if summary.apps.isEmpty { Text("暂无应用记录").foregroundStyle(.secondary) }
             ForEach(Array(summary.rankedApps.prefix(10)), id: \.self) { name in
               let row = summary.apps[name]!
@@ -126,15 +177,22 @@ struct Overview: View {
                 totals.sampled
                 ? Double(row.active) / Double(max(1, totals.active))
                 : Double(row.operations) / Double(max(1, totals.operations))
-              VStack(spacing: 5) {
-                HStack {
-                  Text(name).lineLimit(1)
-                  Spacer()
-                  Text("\(row.operations) 次").foregroundStyle(.secondary)
-                  if totals.sampled { Text(durationText(row.active)) }
+              Button {
+                selectApp(name)
+              } label: {
+                VStack(spacing: 5) {
+                  HStack {
+                    Text(name).lineLimit(1)
+                    Spacer()
+                    Text("\(row.operations) 次").foregroundStyle(.secondary)
+                    if totals.sampled { Text(durationText(row.active)) }
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                  }
+                  ProgressView(value: fraction).tint(.teal)
                 }
-                ProgressView(value: fraction).tint(.teal)
+                .contentShape(Rectangle())
               }
+              .buttonStyle(.plain)
             }
           }
           if !summary.projects.isEmpty {
@@ -151,6 +209,77 @@ struct Overview: View {
         }
       }.padding(20)
     }.background(Color(nsColor: .windowBackgroundColor))
+  }
+
+  private func formatFocusRange(_ block: FocusBlock) -> String {
+    let startTime = block.start.formatted(.dateTime.hour().minute())
+    let endTime = block.end.formatted(.dateTime.hour().minute())
+    if isDay {
+      return "\(startTime)–\(endTime)"
+    }
+    let dayPart = block.start.formatted(.dateTime.month().day())
+    return "\(dayPart) \(startTime)–\(endTime)"
+  }
+
+  private var heatmapLegend: some View {
+    HStack(spacing: 4) {
+      Spacer()
+      Text("少").font(.caption2).foregroundStyle(.secondary)
+      ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { w in
+        RoundedRectangle(cornerRadius: 2)
+          .fill(w == 0 ? Color.secondary.opacity(0.12) : Color.indigo.opacity(0.2 + w * 0.8))
+          .frame(width: 10, height: 10)
+      }
+      Text("多").font(.caption2).foregroundStyle(.secondary)
+    }
+  }
+
+  private var yearHeatmap: some View {
+    let cal = Period.calendar
+    let high = max(1, summary.days.values.map(\.operations).max() ?? 0)
+    let firstWeekdayOffset = (cal.component(.weekday, from: report.period.start) + 5) % 7
+    let padded: [Date?] = Array(repeating: nil, count: firstWeekdayOffset) + days.map { Optional($0) }
+    let weekCount = (padded.count + 6) / 7
+    return ScrollView(.horizontal, showsIndicators: true) {
+      HStack(alignment: .top, spacing: 3) {
+        VStack(spacing: 3) {
+          ForEach(["一", "", "三", "", "五", "", "日"], id: \.self) { label in
+            Text(label)
+              .font(.system(size: 9))
+              .foregroundStyle(.secondary)
+              .frame(width: 12, height: 11)
+          }
+        }
+        ForEach(0..<weekCount, id: \.self) { weekIndex in
+          VStack(spacing: 3) {
+            ForEach(0..<7, id: \.self) { row in
+              let idx = weekIndex * 7 + row
+              if idx < padded.count, let day = padded[idx] {
+                let count = summary.days[day]?.operations ?? 0
+                let weight = Double(count) / Double(high)
+                Button {
+                  selectDay(day)
+                } label: {
+                  RoundedRectangle(cornerRadius: 2.5)
+                    .fill(
+                      count == 0
+                        ? Color.secondary.opacity(0.11)
+                        : Color.indigo.opacity(0.22 + weight * 0.78)
+                    )
+                    .frame(width: 11, height: 11)
+                }
+                .buttonStyle(.plain)
+                .disabled(day > Date())
+                .help("\(day.dayKey) · \(count) 次操作")
+              } else {
+                Color.clear.frame(width: 11, height: 11)
+              }
+            }
+          }
+        }
+      }
+      .padding(.vertical, 4)
+    }
   }
 
   private var calendarGrid: some View {

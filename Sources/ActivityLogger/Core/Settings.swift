@@ -16,6 +16,7 @@ final class Settings: ObservableObject {
     static let idleFlushSeconds = "idleFlushSeconds"
     static let ignoredAppsText = "ignoredAppsText"
     static let categoryRulesText = "categoryRulesText"
+    static let lastBackupTimestamp = "lastBackupTimestamp"
     static let isPaused = "isPaused"
     static let launchAtLogin = "launchAtLogin"
   }
@@ -76,6 +77,14 @@ final class Settings: ObservableObject {
   @Published var categoryRulesText: String {
     didSet { defaults.set(categoryRulesText, forKey: Keys.categoryRulesText) }
   }
+  /// 上次成功导出 .albak 加密备份的时间（秒时间戳，0 表示从未备份）
+  @Published var lastBackupTimestamp: Double {
+    didSet { defaults.set(lastBackupTimestamp, forKey: Keys.lastBackupTimestamp) }
+  }
+  var lastBackupDate: Date? {
+    get { lastBackupTimestamp > 0 ? Date(timeIntervalSince1970: lastBackupTimestamp) : nil }
+    set { lastBackupTimestamp = newValue?.timeIntervalSince1970 ?? 0 }
+  }
   @Published var isPaused: Bool {
     didSet {
       defaults.set(isPaused, forKey: Keys.isPaused)
@@ -122,8 +131,17 @@ final class Settings: ObservableObject {
     self.ignoredAppsText = d.string(forKey: Keys.ignoredAppsText) ?? ""
     self.categoryRulesText =
       d.string(forKey: Keys.categoryRulesText) ?? Self.defaultCategoryRules
+    self.lastBackupTimestamp = d.double(forKey: Keys.lastBackupTimestamp)
     self.isPaused = d.bool(forKey: Keys.isPaused)
     self.launchAtLogin = d.bool(forKey: Keys.launchAtLogin)
+  }
+
+  static func needsBackupReminder(
+    lastBackup: Date?, hasLogs: Bool, now: Date = Date(), intervalDays: Int = 30
+  ) -> Bool {
+    guard hasLogs else { return false }
+    guard let lastBackup else { return true }
+    return now.timeIntervalSince(lastBackup) >= Double(intervalDays) * 86_400
   }
 
   static func parseCategoryRules(_ text: String) -> [(category: String, keywords: [String])] {

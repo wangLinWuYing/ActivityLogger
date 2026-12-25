@@ -32,6 +32,8 @@ private struct Snapshot {
 
 struct Dashboard: View {
   @EnvironmentObject var settings: Settings
+  @EnvironmentObject var stats: StatsStore
+  @EnvironmentObject var storage: StorageMeter
   @Environment(\.openSettings) private var openSettings
   @State private var tab: SectionName = .overview
   @State private var period = Period.week
@@ -42,6 +44,7 @@ struct Dashboard: View {
   @State private var message: String?
   @State private var query = ""
   @State private var kind: ActivityKind?
+  @State private var categoryFilter: String?
 
   private var range: DateInterval { period.range(date) }
 
@@ -71,6 +74,17 @@ struct Dashboard: View {
             Label("设置", systemImage: "gearshape")
           }
           Divider()
+          if Settings.needsBackupReminder(
+            lastBackup: settings.lastBackupDate, hasLogs: storage.totalBytes > 0)
+          {
+            Button {
+              openSettings()
+            } label: {
+              Label("建议导出加密备份", systemImage: "externaldrive.badge.exclamationmark")
+                .font(.caption)
+                .foregroundStyle(.orange)
+            }
+          }
           Label(
             settings.isPaused ? "统计已暂停" : "本地加密保存",
             systemImage: settings.isPaused ? "pause.circle" : "lock.shield"
@@ -87,7 +101,7 @@ struct Dashboard: View {
           Picker("范围", selection: $period) {
             ForEach(Period.allCases, id: \.self) { Text($0.rawValue) }
           }
-          .labelsHidden().pickerStyle(.segmented).frame(width: 144)
+          .labelsHidden().pickerStyle(.segmented).frame(width: 310)
           Spacer()
           Button {
             move(-1)
@@ -118,15 +132,34 @@ struct Dashboard: View {
           }
           switch tab {
           case .overview:
-            Overview(report: data.report, isDay: period == .day) { selected in
-              date = min(Date(), selected)
-              period = .day
-              query = ""
-              kind = nil
-              tab = .history
-            }
+            Overview(
+              report: data.report,
+              period: period,
+              selectDay: { selected in
+                date = min(Date(), selected)
+                period = .day
+                query = ""
+                kind = nil
+                categoryFilter = nil
+                tab = .history
+              },
+              selectApp: { app in
+                query = app
+                kind = nil
+                categoryFilter = nil
+                tab = .history
+              },
+              selectCategory: { cat in
+                query = ""
+                kind = nil
+                categoryFilter = cat
+                tab = .history
+              }
+            )
           case .history:
-            Timeline(rows: data.rows, range: range, query: $query, kind: $kind, error: $message)
+            Timeline(
+              rows: data.rows, range: range, rulesText: settings.categoryRulesText,
+              query: $query, kind: $kind, categoryFilter: $categoryFilter, error: $message)
           case .assistant:
             AssistantPanel(report: data.report, empty: data.rows.isEmpty)
               .id(request)
@@ -150,11 +183,12 @@ struct Dashboard: View {
     .onChange(of: settings.logDirectory) { _, _ in refresh() }
     .onChange(of: settings.categoryRulesText) { _, _ in refresh() }
     .sheet(isPresented: $adding) {
-      JournalEditor(date: min(Date(), date)) { day in
+      JournalEditor(date: min(Date(), date), recentProjects: stats.recentProjects) { day in
         date = day
         tab = .history
         query = ""
         kind = nil
+        categoryFilter = nil
         refresh()
       }
     }
@@ -166,9 +200,7 @@ struct Dashboard: View {
   }
 
   private func move(_ amount: Int) {
-    if let next = Period.calendar.date(byAdding: period.unit, value: amount, to: date) {
-      date = min(next, Date())
-    }
+    date = min(period.step(date, by: amount), Date())
   }
 
   private func refresh() {
@@ -176,7 +208,7 @@ struct Dashboard: View {
     request = token
     data = nil
     let current = range
-    let previous = period.range(current.start.addingTimeInterval(-1))
+    let previous = period.previousRange(for: current)
     let rules = settings.categoryRulesText
     LogWriter.shared.read(DateInterval(start: previous.start, end: current.end)) { history in
       guard request == token else { return }
@@ -188,16 +220,35 @@ struct Dashboard: View {
 private struct Timeline: View {
   let rows: [Activity]
   let range: DateInterval
+  let rulesText: String
   @Binding var query: String
   @Binding var kind: ActivityKind?
+  @Binding var categoryFilter: String?
   @Binding var error: String?
 
   var body: some View {
-    let filtered = rows.filter { (kind == nil || $0.kind == kind) && $0.matches(query) }
+    let filtered = rows.filter { row in
+      guard kind == nil || row.kind == kind else { return false }
+      if let categoryFilter {
+        guard !row.app.isEmpty,
+          Settings.category(for: row.app, rulesText: rulesText) == categoryFilter
+        else { return false }
+      }
+      return row.matches(query)
+    }
     VStack(spacing: 12) {
       HStack {
         TextField("搜索应用、项目、备注或日期", text: $query)
           .textFieldStyle(.roundedBorder)
+        if let cat = categoryFilter {
+          Button {
+            categoryFilter = nil
+          } label: {
+            Label("分类：\(cat)", systemImage: "xmark.circle.fill")
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+        }
         Picker("类型", selection: $kind) {
           Text("全部类型").tag(ActivityKind?.none)
           ForEach(ActivityKind.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
@@ -242,6 +293,7 @@ private struct Timeline: View {
 private struct JournalEditor: View {
   @Environment(\.dismiss) private var dismiss
   @State var date: Date
+  let recentProjects: [String]
   let saved: (Date) -> Void
   @State private var project = ""
   @State private var note = ""
@@ -254,6 +306,18 @@ private struct JournalEditor: View {
       Text("添加项目备注").font(.title2.bold())
       DatePicker("日期", selection: $date, in: ...Date(), displayedComponents: .date)
       TextField("项目名称", text: $project)
+      if !recentProjects.isEmpty {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 6) {
+            Text("最近：").font(.caption).foregroundStyle(.secondary)
+            ForEach(recentProjects, id: \.self) { name in
+              Button(name) { project = name }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+          }
+        }
+      }
       TextField("今天完成了什么？（可选）", text: $note, axis: .vertical).lineLimit(4...8)
       HStack {
         Text("手动用时")

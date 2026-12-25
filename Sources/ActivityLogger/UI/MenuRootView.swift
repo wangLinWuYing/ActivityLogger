@@ -83,6 +83,17 @@ struct MenuRootView: View {
         VStack(alignment: .leading, spacing: 6) {
           TextField("项目名（如：开发 / 周报）", text: $quickProject)
             .textFieldStyle(.roundedBorder)
+          if !stats.recentProjects.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(spacing: 4) {
+                ForEach(stats.recentProjects.prefix(6), id: \.self) { name in
+                  Button(name) { quickProject = name }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+              }
+            }
+          }
           HStack(spacing: 6) {
             TextField("分钟", value: $quickMinutes, format: .number)
               .textFieldStyle(.roundedBorder)
