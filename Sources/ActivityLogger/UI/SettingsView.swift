@@ -87,6 +87,11 @@ private struct GeneralSettingsTab: View {
           Button("导出加密备份…") { exportBackup() }
           Button("导入加密备份…") { importBackup() }
           Button("迁移旧版 JSONL") { migrateLegacy() }
+          Button("重建统计缓存") {
+            LogWriter.shared.clearDailyIndex {
+              backupMessage = "已清除加密每日聚合缓存，下次查看年度/长周期统计时自动重建。"
+            }
+          }
         }
         .disabled(busy)
         if let backupMessage {
@@ -360,11 +365,15 @@ private struct PrivacySettingsTab: View {
 // MARK: - 关于
 
 private struct AboutTab: View {
+  private var version: String {
+    (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("ActivityLogger 2.0").font(.title2.bold())
-      Text("在菜单栏打开「活动中心」查看趋势、时间轴和本机报告。")
-      Text("按天保存加密的 .al2 文件。超出容量阈值只提醒，旧文件由你自行管理。")
+      Text("ActivityLogger \(version)").font(.title2.bold())
+      Text("在菜单栏打开「活动中心」查看趋势、时间轴、专注时段和本机报告。")
+      Text("按天保存加密的 .al2 文件与加密聚合缓存。超出容量阈值只提醒，旧文件由你自行管理。")
         .foregroundStyle(.secondary)
     }
     .padding()

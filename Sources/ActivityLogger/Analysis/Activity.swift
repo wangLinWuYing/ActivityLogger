@@ -84,7 +84,7 @@ func durationText(_ seconds: Int) -> String {
   return "\(seconds) 秒"
 }
 
-struct Totals {
+struct Totals: Codable, Equatable {
   var clicks = 0, copies = 0, sessions = 0, keys = 0, active = 0, idle = 0, manual = 0
   var operations: Int { clicks + copies + sessions }
   var sampled: Bool { active + idle > 0 }
@@ -100,6 +100,16 @@ struct Totals {
     case .idle: idle += row.seconds
     case .journal: manual += row.seconds
     }
+  }
+
+  mutating func merge(_ other: Totals) {
+    clicks += other.clicks
+    copies += other.copies
+    sessions += other.sessions
+    keys += other.keys
+    active += other.active
+    idle += other.idle
+    manual += other.manual
   }
 }
 
@@ -186,8 +196,8 @@ extension DateInterval {
   }
 }
 
-struct FocusBlock: Identifiable, Equatable {
-  let id = UUID()
+struct FocusBlock: Identifiable, Codable, Equatable {
+  var id: UUID = UUID()
   let category: String
   let start: Date
   let end: Date

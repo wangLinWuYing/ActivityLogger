@@ -182,6 +182,36 @@ final class LogWriter {
 
   func drain() { queue.sync {} }
 
+  func summarize(
+    current: DateInterval, previous: DateInterval, rulesText: String,
+    done: @escaping (Report, String?) -> Void
+  ) {
+    let path = Settings.shared.logDirectory
+    queue.async {
+      let dir = URL(fileURLWithPath: path)
+      let secret = Result { try self.local.get(create: false) }
+      self.reader.async {
+        let archive = Archive(directory: dir, key: { _ in try secret.get() })
+        let curRes = DailyIndex.summarize(interval: current, archive: archive, rulesText: rulesText)
+        let prevRes = DailyIndex.summarize(
+          interval: previous, archive: archive, rulesText: rulesText)
+        let report = Report(
+          summary: curRes.summary, previous: prevRes.summary, period: current, priorPeriod: previous
+        )
+        let warning = curRes.warning ?? prevRes.warning
+        DispatchQueue.main.async { done(report, warning) }
+      }
+    }
+  }
+
+  func clearDailyIndex(done: (() -> Void)? = nil) {
+    let path = Settings.shared.logDirectory
+    queue.async {
+      DailyIndex.clear(in: URL(fileURLWithPath: path))
+      DispatchQueue.main.async { done?() }
+    }
+  }
+
   func exportBackup(to url: URL, password: String, done: @escaping (Result<Int, Error>) -> Void) {
     let path = Settings.shared.logDirectory
     queue.async {

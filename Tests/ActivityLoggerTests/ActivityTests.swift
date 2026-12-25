@@ -403,4 +403,59 @@ extension ActivityTests {
     XCTAssertEqual(brief.topCategory, "开发")
     XCTAssertTrue(brief.headline.contains("共 1 次操作"))
   }
+
+  func testEncryptedDailyIndexCacheHitInvalidationAndNoNotes() throws {
+    let day1 = Period.calendar.date(
+      from: DateComponents(year: 2026, month: 12, day: 20, hour: 10))!
+    let day2 = Period.calendar.date(
+      from: DateComponents(year: 2026, month: 12, day: 21, hour: 14))!
+    try store.append(LogEvent(time: day1.iso8601MS, type: "typing", app: "Xcode", keyCount: 40))
+    try store.append(
+      LogEvent(time: day1.iso8601MS, type: "journal", seconds: 600, project: "缓存项目", note: "私密不入缓存"))
+    try store.append(LogEvent(time: day2.iso8601MS, type: "copy", app: "Safari"))
+
+    let interval = DateInterval(
+      start: Period.calendar.startOfDay(for: day1),
+      end: Period.day.range(day2).end)
+
+    let first = DailyIndex.summarize(
+      interval: interval, archive: store, rulesText: Settings.defaultCategoryRules,
+      todayKey: "2026-12-25")
+    XCTAssertEqual(first.cacheHits, 0)
+    XCTAssertEqual(first.cacheMisses, 2)
+    XCTAssertEqual(first.summary.totals.operations, 2)
+    XCTAssertEqual(first.summary.projects["缓存项目"], 600)
+
+    // 确认缓存文件已加密且不含明文备注
+    let cacheURL = DailyIndex.cacheURL(for: dir)
+    let rawCache = try Data(contentsOf: cacheURL)
+    XCTAssertNil(String(data: rawCache, encoding: .utf8)?.range(of: "私密不入缓存"))
+
+    // 第二次相同规则与文件指纹应全部命中缓存
+    let second = DailyIndex.summarize(
+      interval: interval, archive: store, rulesText: Settings.defaultCategoryRules,
+      todayKey: "2026-12-25")
+    XCTAssertEqual(second.cacheHits, 2)
+    XCTAssertEqual(second.cacheMisses, 0)
+    XCTAssertEqual(second.summary.totals, first.summary.totals)
+    XCTAssertEqual(second.summary.categories["开发"]?.operations, 1)
+
+    // 变更分类规则后缓存自动失效并按新规则重算
+    let customRules = "工作: Xcode, Safari"
+    let third = DailyIndex.summarize(
+      interval: interval, archive: store, rulesText: customRules, todayKey: "2026-12-25")
+    XCTAssertEqual(third.cacheHits, 0)
+    XCTAssertEqual(third.summary.categories["工作"]?.operations, 2)
+
+    // 源文件追加新事件后指纹变动，自动重算当天
+    try store.append(LogEvent(time: day1.addingTimeInterval(60).iso8601MS, type: "copy", app: "Xcode"))
+    let fourth = DailyIndex.summarize(
+      interval: interval, archive: store, rulesText: customRules, todayKey: "2026-12-25")
+    XCTAssertEqual(fourth.cacheHits, 1)
+    XCTAssertEqual(fourth.cacheMisses, 1)
+    XCTAssertEqual(fourth.summary.totals.operations, 3)
+
+    DailyIndex.clear(in: dir)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: cacheURL.path))
+  }
 }

@@ -16,17 +16,26 @@ private enum SectionName: String, CaseIterable {
 
 private struct Snapshot {
   let rows: [Activity]
+  let rowsLoaded: Bool
   let report: Report
   let warning: String?
 
   init(history: History, period: DateInterval, previous: DateInterval, rulesText: String) {
     rows = history.rows.filter { $0.date >= period.start && $0.date < period.end }
+    rowsLoaded = true
     let earlier = history.rows.filter { $0.date >= previous.start && $0.date < period.start }
     report = Report(
       summary: Summary(rows, rulesText: rulesText),
       previous: Summary(earlier, rulesText: rulesText),
       period: period, priorPeriod: previous)
     warning = history.warning
+  }
+
+  init(report: Report, warning: String?) {
+    self.rows = []
+    self.rowsLoaded = false
+    self.report = report
+    self.warning = warning
   }
 }
 
@@ -166,8 +175,13 @@ struct Dashboard: View {
               rows: data.rows, range: range, rulesText: settings.categoryRulesText,
               query: $query, kind: $kind, categoryFilter: $categoryFilter, error: $message)
           case .assistant:
-            AssistantPanel(report: data.report, empty: data.rows.isEmpty)
-              .id(request)
+            AssistantPanel(
+              report: data.report,
+              empty: data.report.summary.totals.operations == 0
+                && !data.report.summary.totals.sampled
+                && data.report.summary.projects.isEmpty
+            )
+            .id(request)
           }
         } else {
           Spacer()
@@ -185,6 +199,11 @@ struct Dashboard: View {
       refresh()
     }
     .onChange(of: range) { _, _ in refresh() }
+    .onChange(of: tab) { _, newTab in
+      if newTab == .history, let data, !data.rowsLoaded {
+        refresh()
+      }
+    }
     .onChange(of: settings.logDirectory) { _, _ in refresh() }
     .onChange(of: settings.categoryRulesText) { _, _ in refresh() }
     .sheet(isPresented: $adding) {
@@ -222,9 +241,18 @@ struct Dashboard: View {
     let current = range
     let previous = period.previousRange(for: current)
     let rules = settings.categoryRulesText
-    LogWriter.shared.read(DateInterval(start: previous.start, end: current.end)) { history in
-      guard request == token else { return }
-      data = Snapshot(history: history, period: current, previous: previous, rulesText: rules)
+    if period == .year && tab != .history {
+      // 年度概览与助手走加密每日聚合缓存，实现 52 周热力图秒开；切到时间轴时再按需加载原始行
+      LogWriter.shared.summarize(current: current, previous: previous, rulesText: rules) {
+        report, warning in
+        guard request == token else { return }
+        data = Snapshot(report: report, warning: warning)
+      }
+    } else {
+      LogWriter.shared.read(DateInterval(start: previous.start, end: current.end)) { history in
+        guard request == token else { return }
+        data = Snapshot(history: history, period: current, previous: previous, rulesText: rules)
+      }
     }
     refreshWeeklyBrief(rules: rules)
   }
