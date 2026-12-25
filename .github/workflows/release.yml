@@ -42,3 +42,50 @@ jobs:
               --title "ActivityLogger ${TAG}" \
               --generate-notes
           fi
+
+      - name: Update Homebrew Tap Cask
+        env:
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+        run: |
+          if [[ -z "${TAP_GITHUB_TOKEN:-}" ]]; then
+            echo "TAP_GITHUB_TOKEN is not set; skipping Homebrew Tap update."
+            exit 0
+          fi
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          ZIP="dist/ActivityLogger-${TAG}-macOS.zip"
+          ZIP_SHA="$(shasum -a 256 "$ZIP" | awk '{print $1}')"
+
+          git clone "https://x-access-token:${TAP_GITHUB_TOKEN}@github.com/wangLinWuYing/homebrew-tap.git" tap-repo
+          mkdir -p tap-repo/Casks
+          cat > tap-repo/Casks/activitylogger.rb <<EOF
+          cask "activitylogger" do
+            version "${VERSION}"
+            sha256 "${ZIP_SHA}"
+
+            url "https://github.com/wangLinWuYing/ActivityLogger/releases/download/v#{version}/ActivityLogger-v#{version}-macOS.zip"
+            name "ActivityLogger"
+            desc "Lightweight, local-only macOS menu bar activity statistics tool with AES-GCM encryption"
+            homepage "https://github.com/wangLinWuYing/ActivityLogger"
+
+            depends_on macos: ">= :sonoma"
+
+            app "ActivityLogger.app"
+
+            zap trash: [
+              "~/Library/Application Support/ActivityLogger",
+              "~/Library/Preferences/com.local.activitylogger.plist",
+            ]
+          end
+          EOF
+
+          cd tap-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Casks/activitylogger.rb
+          if git diff --cached --quiet; then
+            echo "No changes to Casks/activitylogger.rb"
+            exit 0
+          fi
+          git commit -m "cask: update activitylogger to ${VERSION}"
+          git push origin main
