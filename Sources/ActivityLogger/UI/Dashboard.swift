@@ -45,6 +45,7 @@ struct Dashboard: View {
   @State private var query = ""
   @State private var kind: ActivityKind?
   @State private var categoryFilter: String?
+  @State private var weeklyBrief: WeeklyBrief?
 
   private var range: DateInterval { period.range(date) }
 
@@ -135,6 +136,10 @@ struct Dashboard: View {
             Overview(
               report: data.report,
               period: period,
+              weeklyBrief: activeWeeklyBrief,
+              dismissWeeklyBrief: { key in
+                settings.dismissedWeeklyBriefKey = key
+              },
               selectDay: { selected in
                 date = min(Date(), selected)
                 period = .day
@@ -199,6 +204,13 @@ struct Dashboard: View {
     }
   }
 
+  private var activeWeeklyBrief: WeeklyBrief? {
+    guard let brief = weeklyBrief, brief.hasData,
+      settings.dismissedWeeklyBriefKey != brief.weekKey
+    else { return nil }
+    return brief
+  }
+
   private func move(_ amount: Int) {
     date = min(period.step(date, by: amount), Date())
   }
@@ -213,6 +225,19 @@ struct Dashboard: View {
     LogWriter.shared.read(DateInterval(start: previous.start, end: current.end)) { history in
       guard request == token else { return }
       data = Snapshot(history: history, period: current, previous: previous, rulesText: rules)
+    }
+    refreshWeeklyBrief(rules: rules)
+  }
+
+  private func refreshWeeklyBrief(rules: String) {
+    let spec = WeeklyBrief.lastCompletedWeek()
+    guard settings.dismissedWeeklyBriefKey != spec.weekKey else {
+      weeklyBrief = nil
+      return
+    }
+    LogWriter.shared.read(DateInterval(start: spec.prior.start, end: spec.current.end)) { history in
+      let brief = WeeklyBrief.build(rows: history.rows, rulesText: rules)
+      weeklyBrief = brief.hasData ? brief : nil
     }
   }
 }

@@ -1,14 +1,20 @@
+import AppKit
 import Charts
 import SwiftUI
 
 struct Overview: View {
   let report: Report
   let period: Period
+  let weeklyBrief: WeeklyBrief?
+  let dismissWeeklyBrief: (String) -> Void
   let selectDay: (Date) -> Void
   let selectApp: (String) -> Void
   let selectCategory: (String) -> Void
   @EnvironmentObject var settings: Settings
   @State private var showAllFocusBlocks = false
+  @State private var polishedBrief = ""
+  @State private var polishingBrief = false
+  @State private var copiedBrief = false
 
   private var isDay: Bool { period == .day }
   private var summary: Summary { report.summary }
@@ -18,6 +24,9 @@ struct Overview: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
+        if let brief = weeklyBrief {
+          weeklyBriefCard(brief)
+        }
         HStack(spacing: 12) {
           metric(
             "操作总量", "\(totals.operations)", "上期 \(report.previous.totals.operations) 次",
@@ -209,6 +218,62 @@ struct Overview: View {
         }
       }.padding(20)
     }.background(Color(nsColor: .windowBackgroundColor))
+  }
+
+  private func weeklyBriefCard(_ brief: WeeklyBrief) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Label("上周节奏回顾（\(brief.period.title)）", systemImage: "calendar.badge.checkmark")
+          .font(.headline)
+          .foregroundStyle(.indigo)
+        Spacer()
+        Button(copiedBrief ? "已复制" : "复制 Markdown") {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(brief.markdown, forType: .string)
+          copiedBrief = true
+          DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copiedBrief = false }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        if Report.available {
+          Button(polishingBrief ? "生成中…" : "本机润色") {
+            polishingBrief = true
+            Task { @MainActor in
+              if let text = try? await brief.polishWithLocalModel() {
+                polishedBrief = text
+              }
+              polishingBrief = false
+            }
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+          .disabled(polishingBrief)
+        }
+        Button {
+          dismissWeeklyBrief(brief.weekKey)
+        } label: {
+          Image(systemName: "xmark")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help("本周不再显示")
+      }
+      Text(brief.headline).font(.subheadline.weight(.medium))
+      if !brief.details.isEmpty {
+        Text(brief.details).font(.caption).foregroundStyle(.secondary)
+      }
+      if !polishedBrief.isEmpty {
+        Text(polishedBrief)
+          .font(.callout)
+          .padding(10)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(Color.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+      }
+    }
+    .padding(14)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Color.indigo.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.indigo.opacity(0.22)))
   }
 
   private func formatFocusRange(_ block: FocusBlock) -> String {

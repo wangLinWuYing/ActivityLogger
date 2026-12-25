@@ -8,6 +8,7 @@ final class StatsStore: ObservableObject {
   @Published private(set) var lastError: String?
   private var day = ""
   private var path = ""
+  private var lastSnapshotWrite = Date.distantPast
 
   func restore(force: Bool = false) {
     let now = Date()
@@ -22,6 +23,24 @@ final class StatsStore: ObservableObject {
       self.warning = snapshot.warning
     }
     refreshRecentProjects(now: now, directory: directory)
+    if Settings.shared.exportWidgetSnapshot {
+      refreshWidgetSnapshot(now: now, force: true)
+    }
+  }
+
+  func refreshWidgetSnapshot(now: Date = Date(), force: Bool = false) {
+    guard Settings.shared.exportWidgetSnapshot else { return }
+    if !force && now.timeIntervalSince(lastSnapshotWrite) < 30 { return }
+    lastSnapshotWrite = now
+    let rules = Settings.shared.categoryRulesText
+    let interval = Period.last7Days.range(now)
+    LogWriter.shared.read(interval) { history in
+      let summary = Summary(history.rows, rulesText: rules)
+      let snapshot = WidgetSnapshot.build(from: summary, now: now)
+      DispatchQueue.global(qos: .utility).async {
+        try? WidgetSnapshot.write(snapshot)
+      }
+    }
   }
 
   private func refreshRecentProjects(now: Date, directory: String) {
@@ -63,6 +82,9 @@ final class StatsStore: ObservableObject {
       return
     }
     today.add(row)
+    if Settings.shared.exportWidgetSnapshot {
+      refreshWidgetSnapshot()
+    }
   }
 
   func reportError(_ message: String) { lastError = message }

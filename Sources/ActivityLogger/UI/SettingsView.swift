@@ -114,6 +114,25 @@ private struct GeneralSettingsTab: View {
         }
       }
 
+      Section("系统生态集成（快捷指令 / 桌面快照）") {
+        Toggle("导出只读聚合快照（widget-snapshot.json）", isOn: $settings.exportWidgetSnapshot)
+        HStack {
+          Text("仅包含今日与近 7 天聚合数字，不含备注正文。可供桌面小组件、Raycast 或快捷指令读取。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Spacer()
+          if settings.exportWidgetSnapshot {
+            Button("查看文件") {
+              NSWorkspace.shared.activateFileViewerSelecting([WidgetSnapshot.defaultURL])
+            }
+            .controlSize(.small)
+          }
+        }
+        Text("已在系统「快捷指令」中注册「记录项目用时」和「获取今日活动摘要」。")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+
       Section {
         Toggle("开机自动启动", isOn: $settings.launchAtLogin)
           .onChange(of: settings.launchAtLogin) { _, newValue in

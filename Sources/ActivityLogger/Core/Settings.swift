@@ -17,6 +17,8 @@ final class Settings: ObservableObject {
     static let ignoredAppsText = "ignoredAppsText"
     static let categoryRulesText = "categoryRulesText"
     static let lastBackupTimestamp = "lastBackupTimestamp"
+    static let exportWidgetSnapshot = "exportWidgetSnapshot"
+    static let dismissedWeeklyBriefKey = "dismissedWeeklyBriefKey"
     static let isPaused = "isPaused"
     static let launchAtLogin = "launchAtLogin"
   }
@@ -85,6 +87,21 @@ final class Settings: ObservableObject {
     get { lastBackupTimestamp > 0 ? Date(timeIntervalSince1970: lastBackupTimestamp) : nil }
     set { lastBackupTimestamp = newValue?.timeIntervalSince1970 ?? 0 }
   }
+  /// 是否导出只读聚合快照（widget-snapshot.json，供小组件/快捷指令/外部工具读取，默认关闭）
+  @Published var exportWidgetSnapshot: Bool {
+    didSet {
+      defaults.set(exportWidgetSnapshot, forKey: Keys.exportWidgetSnapshot)
+      if exportWidgetSnapshot {
+        StatsStore.shared.refreshWidgetSnapshot()
+      } else {
+        WidgetSnapshot.remove()
+      }
+    }
+  }
+  /// 已收起的周报卡片标识（例如 2026-W51）
+  @Published var dismissedWeeklyBriefKey: String {
+    didSet { defaults.set(dismissedWeeklyBriefKey, forKey: Keys.dismissedWeeklyBriefKey) }
+  }
   @Published var isPaused: Bool {
     didSet {
       defaults.set(isPaused, forKey: Keys.isPaused)
@@ -132,6 +149,8 @@ final class Settings: ObservableObject {
     self.categoryRulesText =
       d.string(forKey: Keys.categoryRulesText) ?? Self.defaultCategoryRules
     self.lastBackupTimestamp = d.double(forKey: Keys.lastBackupTimestamp)
+    self.exportWidgetSnapshot = d.bool(forKey: Keys.exportWidgetSnapshot)
+    self.dismissedWeeklyBriefKey = d.string(forKey: Keys.dismissedWeeklyBriefKey) ?? ""
     self.isPaused = d.bool(forKey: Keys.isPaused)
     self.launchAtLogin = d.bool(forKey: Keys.launchAtLogin)
   }

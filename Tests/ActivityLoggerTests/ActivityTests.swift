@@ -362,4 +362,45 @@ extension ActivityTests {
       Settings.needsBackupReminder(
         lastBackup: now.addingTimeInterval(-31 * 86_400), hasLogs: true, now: now))
   }
+
+  func testWidgetSnapshotWeeklyBriefAndShortcuts() throws {
+    let rows: [Activity] = [
+      Activity(
+        date: now, kind: .typing, app: "Xcode", keys: 50, seconds: 0, project: "", note: ""),
+      Activity(
+        date: now, kind: .journal, app: "", keys: 0, seconds: 1200, project: "项目X", note: "绝密备注"),
+    ]
+    let summary = Summary(rows, rulesText: Settings.defaultCategoryRules)
+    let snapshot = WidgetSnapshot.build(from: summary, now: now)
+    let snapURL = dir.appendingPathComponent("widget-snapshot.json")
+    try WidgetSnapshot.write(snapshot, to: snapURL)
+    let snapText = try String(contentsOf: snapURL, encoding: .utf8)
+    XCTAssertTrue(snapText.contains("\"operations\" : 1"))
+    XCTAssertEqual(snapshot.last7Days.count, 7)
+    XCTAssertFalse(snapText.contains("绝密备注"))
+    WidgetSnapshot.remove(at: snapURL)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: snapURL.path))
+
+    let intentText = TodaySummaryIntent.formatSummary(summary, date: now)
+    XCTAssertTrue(intentText.contains("操作总量：1 次"))
+    XCTAssertFalse(intentText.contains("绝密备注"))
+
+    let event = try LogProjectTimeIntent.makeEvent(project: " 测试项目 ", minutes: 25, note: "备注", date: now)
+    XCTAssertEqual(event.project, "测试项目")
+    XCTAssertEqual(event.seconds, 1500)
+    XCTAssertThrowsError(try LogProjectTimeIntent.makeEvent(project: " ", minutes: 10, note: nil))
+    XCTAssertThrowsError(try LogProjectTimeIntent.makeEvent(project: "A", minutes: 2000, note: nil))
+
+    let lastWeekSpec = WeeklyBrief.lastCompletedWeek(relativeTo: now)
+    XCTAssertEqual(lastWeekSpec.current.days.count, 7)
+    let lastWeekRow = Activity(
+      date: lastWeekSpec.current.start.addingTimeInterval(3600 * 10),
+      kind: .typing, app: "Xcode", keys: 20, seconds: 0, project: "", note: "")
+    let brief = WeeklyBrief.build(
+      rows: [lastWeekRow], rulesText: Settings.defaultCategoryRules, relativeTo: now)
+    XCTAssertTrue(brief.hasData)
+    XCTAssertEqual(brief.operations, 1)
+    XCTAssertEqual(brief.topCategory, "开发")
+    XCTAssertTrue(brief.headline.contains("共 1 次操作"))
+  }
 }
