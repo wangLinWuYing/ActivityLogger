@@ -1,0 +1,288 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+private enum SectionName: String, CaseIterable {
+  case overview = "活动概览"
+  case history = "时间轴"
+  case assistant = "本机助手"
+  var icon: String {
+    switch self {
+    case .overview: return "chart.bar.xaxis"
+    case .history: return "clock.arrow.circlepath"
+    case .assistant: return "sparkles"
+    }
+  }
+}
+
+private struct Snapshot {
+  let rows: [Activity]
+  let report: Report
+  let warning: String?
+
+  init(history: History, period: DateInterval, previous: DateInterval) {
+    rows = history.rows.filter { $0.date >= period.start && $0.date < period.end }
+    let earlier = history.rows.filter { $0.date >= previous.start && $0.date < period.start }
+    report = Report(
+      summary: Summary(rows), previous: Summary(earlier), period: period, priorPeriod: previous)
+    warning = history.warning
+  }
+}
+
+struct Dashboard: View {
+  @EnvironmentObject var settings: Settings
+  @Environment(\.openSettings) private var openSettings
+  @State private var tab: SectionName = .overview
+  @State private var period = Period.week
+  @State private var date = Date()
+  @State private var data: Snapshot?
+  @State private var request = UUID()
+  @State private var adding = false
+  @State private var message: String?
+  @State private var query = ""
+  @State private var kind: ActivityKind?
+
+  private var range: DateInterval { period.range(date) }
+
+  var body: some View {
+    NavigationSplitView {
+      List(SectionName.allCases, id: \.self, selection: $tab) { item in
+        Label(item.rawValue, systemImage: item.icon).tag(item)
+      }
+      .listStyle(.sidebar)
+      .safeAreaInset(edge: .bottom) {
+        VStack(alignment: .leading, spacing: 12) {
+          Button {
+            adding = true
+          } label: {
+            Label("添加项目备注", systemImage: "square.and.pencil")
+          }
+          Button {
+            let folder = URL(fileURLWithPath: settings.logDirectory, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            NSWorkspace.shared.open(folder)
+          } label: {
+            Label("管理日志文件", systemImage: "folder")
+          }
+          Button {
+            openSettings()
+          } label: {
+            Label("设置", systemImage: "gearshape")
+          }
+          Divider()
+          Label(
+            settings.isPaused ? "统计已暂停" : "本地加密保存",
+            systemImage: settings.isPaused ? "pause.circle" : "lock.shield"
+          )
+          .font(.caption).foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .padding(16)
+      }
+      .navigationSplitViewColumnWidth(min: 160, ideal: 175, max: 215)
+    } detail: {
+      VStack(spacing: 0) {
+        HStack(spacing: 12) {
+          Picker("范围", selection: $period) {
+            ForEach(Period.allCases, id: \.self) { Text($0.rawValue) }
+          }
+          .labelsHidden().pickerStyle(.segmented).frame(width: 144)
+          Spacer()
+          Button {
+            move(-1)
+          } label: {
+            Image(systemName: "chevron.left")
+          }
+          DatePicker("选择日期", selection: $date, in: ...Date(), displayedComponents: .date)
+            .labelsHidden()
+          Button {
+            move(1)
+          } label: {
+            Image(systemName: "chevron.right")
+          }
+          .disabled(range.end > Date())
+          Button("今天") { date = Date() }
+          Button {
+            refresh()
+          } label: {
+            Image(systemName: "arrow.clockwise")
+          }
+          .help("刷新统计").keyboardShortcut("r")
+        }.padding(18)
+        Divider()
+        if let data {
+          if let warning = data.warning {
+            Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+              .font(.caption).padding(8)
+          }
+          switch tab {
+          case .overview:
+            Overview(report: data.report, isDay: period == .day) { selected in
+              date = min(Date(), selected)
+              period = .day
+              query = ""
+              kind = nil
+              tab = .history
+            }
+          case .history:
+            Timeline(rows: data.rows, range: range, query: $query, kind: $kind, error: $message)
+          case .assistant:
+            AssistantPanel(report: data.report, empty: data.rows.isEmpty)
+              .id(request)
+          }
+        } else {
+          Spacer()
+          ProgressView("读取本地记录…")
+          Spacer()
+        }
+      }
+      .frame(minWidth: 655, minHeight: 540)
+      .navigationTitle(tab.rawValue)
+      .navigationSubtitle(range.title)
+    }
+    .frame(minWidth: 855, minHeight: 570)
+    .onAppear {
+      UserDefaults.standard.set(true, forKey: "didPresentActivityCenterV2")
+      refresh()
+    }
+    .onChange(of: range) { _, _ in refresh() }
+    .onChange(of: settings.logDirectory) { _, _ in refresh() }
+    .sheet(isPresented: $adding) {
+      JournalEditor(date: min(Date(), date)) { day in
+        date = day
+        tab = .history
+        query = ""
+        kind = nil
+        refresh()
+      }
+    }
+    .alert("导出失败", isPresented: Binding(get: { message != nil }, set: { _ in message = nil })) {
+      Button("好") { message = nil }
+    } message: {
+      Text(message ?? "")
+    }
+  }
+
+  private func move(_ amount: Int) {
+    if let next = Period.calendar.date(byAdding: period.unit, value: amount, to: date) {
+      date = min(next, Date())
+    }
+  }
+
+  private func refresh() {
+    let token = UUID()
+    request = token
+    data = nil
+    let current = range
+    let previous = period.range(current.start.addingTimeInterval(-1))
+    LogWriter.shared.read(DateInterval(start: previous.start, end: current.end)) { history in
+      guard request == token else { return }
+      data = Snapshot(history: history, period: current, previous: previous)
+    }
+  }
+}
+
+private struct Timeline: View {
+  let rows: [Activity]
+  let range: DateInterval
+  @Binding var query: String
+  @Binding var kind: ActivityKind?
+  @Binding var error: String?
+
+  var body: some View {
+    let filtered = rows.filter { (kind == nil || $0.kind == kind) && $0.matches(query) }
+    VStack(spacing: 12) {
+      HStack {
+        TextField("搜索应用、项目、备注或日期", text: $query)
+          .textFieldStyle(.roundedBorder)
+        Picker("类型", selection: $kind) {
+          Text("全部类型").tag(ActivityKind?.none)
+          ForEach(ActivityKind.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+        }.labelsHidden().frame(width: 135)
+        Button("导出 CSV") { export(filtered) }.disabled(filtered.isEmpty)
+      }.padding([.top, .horizontal], 16)
+      HStack {
+        Text("共 \(filtered.count) 条 · 按时间倒序")
+        Spacer()
+        Text("每次剪贴板变化的来源均为估计")
+      }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18)
+      List(filtered) { row in
+        HStack(spacing: 12) {
+          Text(row.date.formatted(.dateTime.month().day().hour().minute().second()))
+            .monospacedDigit().foregroundStyle(.secondary).frame(width: 156, alignment: .leading)
+          Label(row.kind.label, systemImage: row.kind.icon).frame(width: 100, alignment: .leading)
+          Text(row.project.isEmpty ? row.app : row.project).fontWeight(.medium)
+          Spacer()
+          Text(row.detail).foregroundStyle(.secondary).textSelection(.enabled)
+        }.padding(.vertical, 7)
+      }
+      .overlay {
+        if filtered.isEmpty {
+          ContentUnavailableView("没有匹配的记录", systemImage: "clock", description: Text("尝试更改日期或筛选条件。"))
+        }
+      }
+    }
+  }
+
+  private func export(_ filtered: [Activity]) {
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.commaSeparatedText]
+    panel.nameFieldStringValue = "活动统计-\(range.start.dayKey).csv"
+    panel.message = "导出筛选出的 \(filtered.count) 条明文记录，含应用和项目名，不含备注正文。"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do { try CSV.render(filtered).write(to: url, atomically: true, encoding: .utf8) } catch {
+      self.error = error.localizedDescription
+    }
+  }
+}
+
+private struct JournalEditor: View {
+  @Environment(\.dismiss) private var dismiss
+  @State var date: Date
+  let saved: (Date) -> Void
+  @State private var project = ""
+  @State private var note = ""
+  @State private var minutes = 0
+  @State private var status = ""
+  @State private var saving = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("添加项目备注").font(.title2.bold())
+      DatePicker("日期", selection: $date, in: ...Date(), displayedComponents: .date)
+      TextField("项目名称", text: $project)
+      TextField("今天完成了什么？（可选）", text: $note, axis: .vertical).lineLimit(4...8)
+      HStack {
+        Text("手动用时")
+        TextField("分钟", value: $minutes, format: .number).frame(width: 80)
+        Text("分钟，0 表示仅记录备注")
+      }
+      Text("备注正文仅用于本机查询。项目名和用时会用于报告和导出。")
+        .foregroundStyle(.secondary).font(.caption)
+      if !status.isEmpty { Text(status).foregroundStyle(.red) }
+      HStack {
+        Spacer()
+        Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button("保存") { save() }.keyboardShortcut(.defaultAction)
+          .disabled(
+            project.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              || !(0...1440).contains(minutes) || project.count > 80 || note.count > 4000)
+      }
+    }.padding(24).frame(width: 465).disabled(saving)
+  }
+
+  private func save() {
+    saving = true
+    let event = LogEvent(
+      time: date.iso8601MS, type: "journal", seconds: minutes * 60,
+      project: project.trimmingCharacters(in: .whitespacesAndNewlines), note: note)
+    LogWriter.shared.append(event) { success in
+      saving = false
+      if success {
+        saved(date)
+        dismiss()
+      } else {
+        status = "未保存，请检查钥匙串权限和记录目录。"
+      }
+    }
+  }
+}

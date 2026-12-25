@@ -1,0 +1,182 @@
+import CryptoKit
+import Security
+import XCTest
+
+@testable import ActivityLogger
+
+final class ActivityTests: XCTestCase {
+  private let now = Period.calendar.date(
+    from: DateComponents(year: 2026, month: 12, day: 25, hour: 10))!
+  private var dir: URL!
+  private var store: Archive!
+
+  override func setUp() {
+    dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let key = SymmetricKey(size: .bits256)
+    store = Archive(directory: dir, key: { _ in key })
+  }
+
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: dir)
+  }
+
+  private func example(_ type: String, keys: Int? = nil, seconds: Int? = nil) -> LogEvent {
+    LogEvent(time: now.iso8601MS, type: type, app: "示例", keyCount: keys, seconds: seconds)
+  }
+
+  func testEncryptedRoundTripAndRestart() throws {
+    try store.append(example("typing", keys: 23))
+    try store.append(example("copy"))
+    let restored = Archive(directory: dir, key: store.key)
+    let file = dir.appendingPathComponent(now.dayKey + ".al2")
+    let contents = try String(contentsOf: file)
+    XCTAssertFalse(contents.contains("示例"))
+    XCTAssertFalse(contents.contains("typing"))
+    let mode =
+      try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+    XCTAssertEqual(mode, 0o600)
+    let rows = restored.read(Period.day.range(now))
+    XCTAssertNil(rows.warning)
+    let s = Summary(rows.rows)
+    XCTAssertEqual(s.totals.keys, 23)
+    XCTAssertEqual(s.totals.sessions, 1)
+    XCTAssertEqual(s.totals.copies, 1)
+    XCTAssertEqual(s.rankedApps, ["示例"])
+  }
+
+  func testWrongKeyAndNoPlaintextFallback() throws {
+    let locked = Archive(directory: dir) { _ in throw CocoaError(.fileWriteNoPermission) }
+    XCTAssertThrowsError(try locked.append(example("copy")))
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+    try store.append(example("copy"))
+    let wrong = Archive(directory: dir) { _ in SymmetricKey(size: .bits256) }
+    let history = wrong.read(Period.day.range(now))
+    XCTAssertEqual(history.skipped, 1)
+    XCTAssertTrue(history.rows.isEmpty)
+    XCTAssertNotNil(locked.read(Period.day.range(now)).warning)
+  }
+
+  func testOldRecordsDoNotExposeTextOrCountMalformedRows() throws {
+    try store.append(example("doubleClick"))
+    let old = """
+      {"time":"\(now.iso8601MS)","type":"copy","text":"不应读取","app":"旧应用","note":"不应读取"}
+      broken
+      {"time":"\(now.iso8601MS)","type":"lifecycle","message":"start"}
+      """
+    try old.write(
+      to: dir.appendingPathComponent(now.dayKey + ".jsonl"), atomically: true, encoding: .utf8)
+    let result = store.read(Period.day.range(now))
+    XCTAssertEqual(result.rows.count, 2)
+    XCTAssertEqual(result.skipped, 1)
+    XCTAssertFalse(result.rows.contains { $0.matches("不应读取") })
+    XCTAssertFalse(CSV.render(result.rows).contains("不应读取"))
+  }
+
+  func testDayBoundaryAndWeekStart() throws {
+    let day = Period.day.range(now)
+    for dt in [
+      day.start.addingTimeInterval(-1), day.start, day.end.addingTimeInterval(-1), day.end,
+    ] {
+      try store.append(LogEvent(time: dt.iso8601MS, type: "copy"))
+    }
+    XCTAssertEqual(store.read(day).rows.count, 2)
+    XCTAssertEqual(Period.week.range(now).start.dayKey, "2026-12-21")
+    XCTAssertEqual(Period.month.range(now).days.count, 31)
+    XCTAssertEqual(Period.week.range(now).days.count, 7)
+  }
+
+  func testTimeEstimatesExcludeSleepAndMidnight() throws {
+    let active = UsageMeter.sample(from: now, to: now.addingTimeInterval(15), idle: 299, app: "示例")
+    let idle = UsageMeter.sample(from: now, to: now.addingTimeInterval(15), idle: 300, app: "示例")
+    XCTAssertEqual(active?.type, "active")
+    XCTAssertEqual(idle?.type, "idle")
+    XCTAssertNil(idle?.app)
+    XCTAssertNil(UsageMeter.sample(from: now, to: now.addingTimeInterval(100), idle: 99, app: "a"))
+    let end = Period.day.range(now).end
+    XCTAssertNil(UsageMeter.sample(from: end.addingTimeInterval(-10), to: end, idle: 0, app: "a"))
+  }
+
+  func testReportStatsAndProjectSeparation() throws {
+    try store.append(example("typing", keys: 12))
+    try store.append(example("active", seconds: 15))
+    try store.append(LogEvent(time: now.iso8601MS, type: "idle", seconds: 15))
+    try store.append(
+      LogEvent(time: now.iso8601MS, type: "journal", seconds: 600, project: "项目A", note: "私密备注"))
+    let rows = store.read(Period.day.range(now)).rows
+    let summary = Summary(rows)
+    XCTAssertEqual(summary.peak, 10)
+    XCTAssertEqual(summary.totals.operations, 1)
+    XCTAssertEqual(summary.totals.active, 15)
+    XCTAssertEqual(summary.totals.idle, 15)
+    XCTAssertEqual(summary.projects["项目A"], 600)
+    XCTAssertTrue(rows.contains { $0.matches("私密") })
+    XCTAssertTrue(rows.contains { $0.matches("项目a") })
+    XCTAssertFalse(CSV.render(rows).contains("私密备注"))
+    let facts = Report(
+      summary: summary, previous: Summary(), period: Period.day.range(now),
+      priorPeriod: Period.day.range(now.addingTimeInterval(-86400))
+    ).facts
+    XCTAssertTrue(facts.contains("项目A"))
+    XCTAssertFalse(facts.contains("私密备注"))
+  }
+
+  func testCSVQuotesAndFormulaSafety() {
+    XCTAssertEqual(CSV.field("=1+1"), "\"'=1+1\"")
+    XCTAssertEqual(CSV.field("a,\"b\""), "\"a,\"\"b\"\"\"")
+    XCTAssertEqual(CSV.field("  @hello"), "\"'  @hello\"")
+  }
+
+  func testNoSensitiveFieldsInGeneratedMetadata() throws {
+    for event in [example("typing", keys: 3), example("copy"), example("doubleClick")] {
+      let fields = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: JSONEncoder().encode(event)) as? [String: Any])
+      XCTAssertTrue(Set(fields.keys).isSubset(of: ["time", "type", "app", "key_count"]))
+    }
+  }
+}
+
+extension ActivityTests {
+  func testQuickQuestionsWithoutModel() throws {
+    try store.append(example("typing", keys: 3))
+    try store.append(LogEvent(time: now.iso8601MS, type: "journal", seconds: 1800, project: "新功能"))
+    let summary = Summary(store.read(Period.day.range(now)).rows)
+    let report = Report(
+      summary: summary, previous: Summary(), period: Period.day.range(now),
+      priorPeriod: Period.day.range(now.addingTimeInterval(-86400)))
+    XCTAssertTrue(QuickQuestion.project.answer(report).contains("新功能"))
+    XCTAssertTrue(QuickQuestion.peak.answer(report).contains("10 点"))
+    XCTAssertTrue(QuickQuestion.app.answer(report).contains("无法比较使用时长"))
+    XCTAssertTrue(QuickQuestion.rest.answer(report).contains("没有时长采样"))
+    XCTAssertTrue(QuickQuestion.habit.answer(report).contains("上期 0 次"))
+  }
+}
+
+extension ActivityTests {
+  func testConservativeAttribution() {
+    XCTAssertEqual(ClipboardWatcher.source(before: "A", after: "A"), "A")
+    XCTAssertNil(ClipboardWatcher.source(before: "A", after: "B"))
+    XCTAssertNil(ClipboardWatcher.source(before: nil, after: "B"))
+    XCTAssertTrue(EventMonitor.isDoubleClick(count: 2, first: "A", current: "A"))
+    XCTAssertFalse(EventMonitor.isDoubleClick(count: 1, first: "A", current: "A"))
+    XCTAssertFalse(EventMonitor.isDoubleClick(count: 3, first: "A", current: "A"))
+    XCTAssertFalse(EventMonitor.isDoubleClick(count: 2, first: "B", current: "A"))
+  }
+
+  func testTemporaryKeychainRoundTrip() throws {
+    guard ProcessInfo.processInfo.environment["ACTIVITY_TEST_KEYCHAIN"] == "1" else {
+      throw XCTSkip("设置 ACTIVITY_TEST_KEYCHAIN=1 可测试本机钥匙串")
+    }
+    let service = "com.local.activitylogger.tests." + UUID().uuidString
+    defer {
+      let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service, kSecAttrAccount as String: NSUserName(),
+      ]
+      XCTAssertEqual(SecItemDelete(query as CFDictionary), errSecSuccess)
+    }
+    let first = Archive(directory: dir, key: LocalKey(service: service).get)
+    try first.append(example("copy"))
+    let second = Archive(directory: dir, key: LocalKey(service: service).get)
+    XCTAssertEqual(second.read(Period.day.range(now)).rows.count, 1)
+  }
+}

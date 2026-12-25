@@ -1,0 +1,175 @@
+import Foundation
+
+enum ActivityKind: String, CaseIterable, Codable {
+  case doubleClick, copy, typing, active, idle, journal
+
+  var label: String {
+    switch self {
+    case .doubleClick: return "双击"
+    case .copy: return "复制"
+    case .typing: return "输入"
+    case .active: return "前台活跃"
+    case .idle: return "空闲"
+    case .journal: return "项目备注"
+    }
+  }
+
+  var icon: String {
+    switch self {
+    case .doubleClick: return "cursorarrow.click.2"
+    case .copy: return "doc.on.doc"
+    case .typing: return "keyboard"
+    case .active: return "macwindow"
+    case .idle: return "moon"
+    case .journal: return "pencil.line"
+    }
+  }
+
+  var isOperation: Bool { self == .doubleClick || self == .copy || self == .typing }
+}
+
+/// 分析层仅解码允许展示的字段。旧文件中的原文和坐标不会进入搜索、导出或模型。
+struct Activity: Identifiable {
+  let id = UUID()
+  let date: Date
+  let kind: ActivityKind
+  let app: String
+  let keys: Int
+  let seconds: Int
+  let project: String
+  let note: String
+
+  private struct Fields: Decodable {
+    let time, type: String
+    let app, project, note: String?
+    let key_count, seconds: Int?
+  }
+
+  static func decode(_ data: Data, decoder: JSONDecoder = JSONDecoder()) throws -> Activity? {
+    let fields = try decoder.decode(Fields.self, from: data)
+    guard let kind = ActivityKind(rawValue: fields.type) else { return nil }
+    guard let date = Date.parse(fields.time) else { throw CocoaError(.fileReadCorruptFile) }
+    let duration = min(86400, max(0, fields.seconds ?? 0))
+    return Activity(
+      date: date, kind: kind, app: fields.app ?? "",
+      keys: kind == .typing ? min(10_000_000, max(0, fields.key_count ?? 0)) : 0,
+      seconds: kind.isOperation ? 0 : duration,
+      project: kind == .journal ? fields.project ?? "" : "",
+      note: kind == .journal ? fields.note ?? "" : "")
+  }
+
+  func matches(_ query: String) -> Bool {
+    query.isEmpty
+      || [app, kind.label, note, project, date.dayKey].contains {
+        $0.localizedCaseInsensitiveContains(query)
+      }
+  }
+
+  var detail: String {
+    switch kind {
+    case .typing: return "\(keys) 键"
+    case .active, .idle: return durationText(seconds)
+    case .journal:
+      return [seconds > 0 ? durationText(seconds) : "", note].filter { !$0.isEmpty }.joined(
+        separator: " · ")
+    case .copy: return app.isEmpty ? "来源未确认" : "前台应用推测"
+    case .doubleClick: return ""
+    }
+  }
+}
+
+func durationText(_ seconds: Int) -> String {
+  if seconds >= 3600 { return "\(seconds / 3600) 小时 \(seconds / 60 % 60) 分" }
+  if seconds >= 60 { return "\(seconds / 60) 分 \(seconds % 60) 秒" }
+  return "\(seconds) 秒"
+}
+
+struct Totals {
+  var clicks = 0, copies = 0, sessions = 0, keys = 0, active = 0, idle = 0, manual = 0
+  var operations: Int { clicks + copies + sessions }
+  var sampled: Bool { active + idle > 0 }
+
+  mutating func add(_ row: Activity) {
+    switch row.kind {
+    case .doubleClick: clicks += 1
+    case .copy: copies += 1
+    case .typing:
+      sessions += 1
+      keys += row.keys
+    case .active: active += row.seconds
+    case .idle: idle += row.seconds
+    case .journal: manual += row.seconds
+    }
+  }
+}
+
+enum Period: String, CaseIterable {
+  case day = "日"
+  case week = "周"
+  case month = "月"
+
+  var unit: Calendar.Component {
+    switch self {
+    case .day: return .day
+    case .week: return .weekOfYear
+    case .month: return .month
+    }
+  }
+
+  static var calendar: Calendar {
+    var cal = Calendar(identifier: .gregorian)
+    cal.firstWeekday = 2
+    return cal
+  }
+
+  func range(_ date: Date) -> DateInterval { Self.calendar.dateInterval(of: unit, for: date)! }
+}
+
+extension DateInterval {
+  var days: [Date] {
+    var day = start
+    var list = [Date]()
+    while day < end {
+      list.append(day)
+      guard let next = Period.calendar.date(byAdding: .day, value: 1, to: day) else { break }
+      day = next
+    }
+    return list
+  }
+  var title: String {
+    let last = end.addingTimeInterval(-1).dayKey
+    return start.dayKey == last ? last : "\(start.dayKey) 至 \(last)"
+  }
+}
+
+struct Summary {
+  var totals = Totals()
+  var days: [Date: Totals] = [:]
+  var hours = Array(repeating: Totals(), count: 24)
+  var apps: [String: Totals] = [:]
+  var projects: [String: Int] = [:]
+  var peak: Int? {
+    guard totals.operations > 0 else { return nil }
+    return hours.indices.max { hours[$0].operations < hours[$1].operations }
+  }
+  var rankedApps: [String] {
+    apps.keys.sorted { lhs, rhs in
+      let a = apps[lhs]!
+      let b = apps[rhs]!
+      if a.active != b.active { return a.active > b.active }
+      if a.operations != b.operations { return a.operations > b.operations }
+      return lhs < rhs
+    }
+  }
+
+  init(_ rows: [Activity] = []) {
+    let calendar = Period.calendar
+    for row in rows {
+      totals.add(row)
+      days[calendar.startOfDay(for: row.date), default: Totals()].add(row)
+      hours[calendar.component(.hour, from: row.date)].add(row)
+      if !row.app.isEmpty { apps[row.app, default: Totals()].add(row) }
+      if !row.project.isEmpty { projects[row.project, default: 0] += row.seconds }
+    }
+  }
+}
