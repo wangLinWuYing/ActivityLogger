@@ -15,9 +15,18 @@ final class Settings: ObservableObject {
     static let recordTyping = "recordTyping"
     static let idleFlushSeconds = "idleFlushSeconds"
     static let ignoredAppsText = "ignoredAppsText"
+    static let categoryRulesText = "categoryRulesText"
     static let isPaused = "isPaused"
     static let launchAtLogin = "launchAtLogin"
   }
+
+  static let defaultCategoryRules = """
+    开发: Xcode, Terminal, iTerm, Ghostty, Warp, Cursor, Code, VSCode, Zed, IntelliJ, PyCharm, WebStorm, GoLand, Fleet, Postman, Docker
+    设计: Figma, Sketch, Photoshop, Illustrator, Blender, Keynote, Freeform
+    沟通: WeChat, 微信, Slack, Discord, Teams, Zoom, DingTalk, 钉钉, Lark, 飞书, Mail, 邮件, Messages, 信息
+    浏览器: Safari, Chrome, Arc, Firefox, Edge, Brave, Dia
+    文档: Obsidian, Notion, Notes, 备忘录, Pages, Word, Excel, Numbers, Typora, Bear, Craft
+    """
 
   private let defaults: UserDefaults
 
@@ -63,6 +72,10 @@ final class Settings: ObservableObject {
   @Published var ignoredAppsText: String {
     didSet { defaults.set(ignoredAppsText, forKey: Keys.ignoredAppsText) }
   }
+  /// 应用分类规则：每行格式为 `分类名: 关键词1, 关键词2`
+  @Published var categoryRulesText: String {
+    didSet { defaults.set(categoryRulesText, forKey: Keys.categoryRulesText) }
+  }
   @Published var isPaused: Bool {
     didSet {
       defaults.set(isPaused, forKey: Keys.isPaused)
@@ -92,6 +105,7 @@ final class Settings: ObservableObject {
       Keys.recordTyping: true,
       Keys.idleFlushSeconds: 2.5,
       Keys.ignoredAppsText: "1Password\nBitwarden\n钥匙串\n密码\nPasswords\nKeychain",
+      Keys.categoryRulesText: Self.defaultCategoryRules,
       Keys.isPaused: false,
       Keys.launchAtLogin: false,
     ])
@@ -106,8 +120,41 @@ final class Settings: ObservableObject {
     self.recordTyping = d.bool(forKey: Keys.recordTyping)
     self.idleFlushSeconds = d.double(forKey: Keys.idleFlushSeconds)
     self.ignoredAppsText = d.string(forKey: Keys.ignoredAppsText) ?? ""
+    self.categoryRulesText =
+      d.string(forKey: Keys.categoryRulesText) ?? Self.defaultCategoryRules
     self.isPaused = d.bool(forKey: Keys.isPaused)
     self.launchAtLogin = d.bool(forKey: Keys.launchAtLogin)
+  }
+
+  static func parseCategoryRules(_ text: String) -> [(category: String, keywords: [String])] {
+    var result: [(String, [String])] = []
+    for rawLine in text.components(separatedBy: .newlines) {
+      let line = rawLine.trimmingCharacters(in: .whitespaces)
+      guard !line.isEmpty else { continue }
+      let parts = line.split(maxSplits: 1, whereSeparator: { $0 == ":" || $0 == "：" })
+      guard parts.count == 2 else { continue }
+      let name = String(parts[0]).trimmingCharacters(in: .whitespaces)
+      let keywords = parts[1]
+        .components(separatedBy: CharacterSet(charactersIn: ",，"))
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+      if !name.isEmpty && !keywords.isEmpty {
+        result.append((name, keywords))
+      }
+    }
+    return result
+  }
+
+  static func category(for app: String, rulesText: String = Settings.shared.categoryRulesText)
+    -> String
+  {
+    let lower = app.lowercased()
+    for rule in parseCategoryRules(rulesText) {
+      if rule.keywords.contains(where: { lower.contains($0.lowercased()) }) {
+        return rule.category
+      }
+    }
+    return "其他"
   }
 
   static func defaultLogDirectory() -> String {

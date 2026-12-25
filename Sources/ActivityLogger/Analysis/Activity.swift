@@ -142,15 +142,32 @@ extension DateInterval {
   }
 }
 
+struct FocusBlock: Identifiable, Equatable {
+  let id = UUID()
+  let category: String
+  let start: Date
+  let end: Date
+  var duration: Int { max(0, Int(end.timeIntervalSince(start).rounded())) }
+}
+
 struct Summary {
   var totals = Totals()
   var days: [Date: Totals] = [:]
   var hours = Array(repeating: Totals(), count: 24)
   var apps: [String: Totals] = [:]
+  var categories: [String: Totals] = [:]
   var projects: [String: Int] = [:]
+  var appSwitches = 0
+  var hourlySwitches = Array(repeating: 0, count: 24)
+  var focusBlocks: [FocusBlock] = []
+  var focusSeconds: Int { focusBlocks.reduce(0) { $0 + $1.duration } }
   var peak: Int? {
     guard totals.operations > 0 else { return nil }
     return hours.indices.max { hours[$0].operations < hours[$1].operations }
+  }
+  var peakSwitchHour: Int? {
+    guard appSwitches > 0 else { return nil }
+    return hourlySwitches.indices.max { hourlySwitches[$0] < hourlySwitches[$1] }
   }
   var rankedApps: [String] {
     apps.keys.sorted { lhs, rhs in
@@ -161,15 +178,75 @@ struct Summary {
       return lhs < rhs
     }
   }
+  var rankedCategories: [String] {
+    categories.keys.sorted { lhs, rhs in
+      let a = categories[lhs]!
+      let b = categories[rhs]!
+      if a.active != b.active { return a.active > b.active }
+      if a.operations != b.operations { return a.operations > b.operations }
+      return lhs < rhs
+    }
+  }
 
-  init(_ rows: [Activity] = []) {
+  init(_ rows: [Activity] = [], rulesText: String = Settings.defaultCategoryRules) {
     let calendar = Period.calendar
-    for row in rows {
+    let chronological = rows.sorted { $0.date < $1.date }
+    var lastApp: String?
+    var lastAppDate: Date?
+
+    // 连续同分类、间隔 ≤ 5 分钟、总时长 ≥ 10 分钟视为一段专注块
+    var blockCategory: String?
+    var blockStart: Date?
+    var blockEnd: Date?
+
+    func closeBlock() {
+      if let cat = blockCategory, let s = blockStart, let e = blockEnd,
+        e.timeIntervalSince(s) >= 600
+      {
+        focusBlocks.append(FocusBlock(category: cat, start: s, end: e))
+      }
+      blockCategory = nil
+      blockStart = nil
+      blockEnd = nil
+    }
+
+    for row in chronological {
       totals.add(row)
       days[calendar.startOfDay(for: row.date), default: Totals()].add(row)
-      hours[calendar.component(.hour, from: row.date)].add(row)
-      if !row.app.isEmpty { apps[row.app, default: Totals()].add(row) }
+      let hour = calendar.component(.hour, from: row.date)
+      hours[hour].add(row)
+      if !row.app.isEmpty {
+        apps[row.app, default: Totals()].add(row)
+        let cat = Settings.category(for: row.app, rulesText: rulesText)
+        categories[cat, default: Totals()].add(row)
+
+        if row.kind.isOperation || row.kind == .active {
+          if let prevApp = lastApp, let prevDate = lastAppDate,
+            row.date.timeIntervalSince(prevDate) <= 1800,
+            prevApp != row.app
+          {
+            appSwitches += 1
+            hourlySwitches[hour] += 1
+          }
+          lastApp = row.app
+          lastAppDate = row.date
+
+          if let bc = blockCategory, let be = blockEnd,
+            bc == cat, row.date.timeIntervalSince(be) <= 300
+          {
+            blockEnd = row.date
+          } else {
+            closeBlock()
+            blockCategory = cat
+            blockStart = row.date
+            blockEnd = row.date
+          }
+        }
+      } else if row.kind == .idle {
+        closeBlock()
+      }
       if !row.project.isEmpty { projects[row.project, default: 0] += row.seconds }
     }
+    closeBlock()
   }
 }

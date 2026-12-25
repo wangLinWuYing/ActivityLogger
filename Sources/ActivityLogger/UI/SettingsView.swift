@@ -241,8 +241,23 @@ private struct PrivacySettingsTab: View {
       Section("忽略的 App（换行或逗号分隔，名称包含即忽略）") {
         TextEditor(text: $settings.ignoredAppsText)
           .font(.system(size: 12))
-          .frame(height: 120)
+          .frame(height: 100)
           .border(Color.secondary.opacity(0.2))
+      }
+
+      Section("应用分类规则（每行：分类名: 关键词1, 关键词2）") {
+        TextEditor(text: $settings.categoryRulesText)
+          .font(.system(size: 12))
+          .frame(height: 100)
+          .border(Color.secondary.opacity(0.2))
+        HStack {
+          Text("仅在本地按应用名匹配归类，不读取窗口标题。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Spacer()
+          Button("恢复默认") { settings.categoryRulesText = Settings.defaultCategoryRules }
+            .controlSize(.small)
+        }
       }
 
       Section("隐私说明") {

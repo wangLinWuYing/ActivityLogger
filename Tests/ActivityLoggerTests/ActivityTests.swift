@@ -267,4 +267,49 @@ extension ActivityTests {
       UsageMeter.sample(
         from: now, to: now.addingTimeInterval(15), idle: 0, app: "Xcode", suspended: false))
   }
+
+  func testCategoryRulesAndFocusBlockDetection() throws {
+    let rules = """
+      开发: Xcode, Terminal
+      沟通: 微信, Slack
+      """
+    XCTAssertEqual(Settings.category(for: "Xcode", rulesText: rules), "开发")
+    XCTAssertEqual(Settings.category(for: "微信", rulesText: rules), "沟通")
+    XCTAssertEqual(Settings.category(for: "未知应用", rulesText: rules), "其他")
+
+    // 连续 12 分钟同分类（每 4 分钟一条）→ 1 段专注块
+    let rows: [Activity] = [
+      Activity(
+        date: now, kind: .typing, app: "Xcode", keys: 10, seconds: 0, project: "", note: ""),
+      Activity(
+        date: now.addingTimeInterval(240), kind: .typing, app: "Terminal", keys: 10, seconds: 0,
+        project: "", note: ""),
+      Activity(
+        date: now.addingTimeInterval(480), kind: .copy, app: "Xcode", keys: 0, seconds: 0,
+        project: "", note: ""),
+      Activity(
+        date: now.addingTimeInterval(720), kind: .typing, app: "Xcode", keys: 10, seconds: 0,
+        project: "", note: ""),
+      // 切换到沟通应用，打断专注块
+      Activity(
+        date: now.addingTimeInterval(780), kind: .copy, app: "微信", keys: 0, seconds: 0,
+        project: "", note: ""),
+    ]
+
+    let summary = Summary(rows, rulesText: rules)
+    XCTAssertEqual(summary.categories["开发"]?.operations, 4)
+    XCTAssertEqual(summary.categories["沟通"]?.operations, 1)
+    XCTAssertEqual(summary.appSwitches, 3)  // Xcode->Terminal, Terminal->Xcode, Xcode->微信
+    XCTAssertEqual(summary.focusBlocks.count, 1)
+    XCTAssertEqual(summary.focusBlocks.first?.category, "开发")
+    XCTAssertEqual(summary.focusSeconds, 720)
+
+    let report = Report(
+      summary: summary, previous: Summary(), period: Period.day.range(now),
+      priorPeriod: Period.day.range(now.addingTimeInterval(-86400)))
+    XCTAssertTrue(QuickQuestion.category.answer(report).contains("开发"))
+    XCTAssertTrue(QuickQuestion.focus.answer(report).contains("3 次应用切换"))
+    XCTAssertTrue(report.markdown.contains("应用分类"))
+    XCTAssertTrue(report.markdown.contains("专注块 1 段"))
+  }
 }

@@ -50,6 +50,19 @@ struct AssistantPanel: View {
         } else if Report.available {
           Text("仅在点击生成后，将上方摘要和问题交给本机模型。不会传入备注正文。")
             .foregroundStyle(.secondary)
+          HStack(spacing: 8) {
+            ForEach(
+              [
+                ("周会总结", "用 3 句话总结这段时间的工作节奏、分类分布和峰值时段。"),
+                ("切换分析", "分析应用切换和专注块情况，客观指出最容易被打断的时段。"),
+                ("下周建议", "基于当前统计与上期对比，给两条简短可执行的节奏调整建议。"),
+              ], id: \.0
+            ) { label, prompt in
+              Button(label) { question = prompt }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+          }
           HStack {
             TextField("输入问题", text: $question, axis: .vertical)
               .textFieldStyle(.roundedBorder).lineLimit(1...4)

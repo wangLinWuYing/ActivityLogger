@@ -22,6 +22,11 @@ struct Overview: View {
           metric(
             "活跃估算", totals.sampled ? durationText(totals.active) : "—",
             totals.sampled ? "空闲 \(durationText(totals.idle))" : "暂无时长采样", "timer", .orange)
+          metric(
+            "专注块 / 切换", "\(summary.focusBlocks.count) 段",
+            "切换 \(summary.appSwitches) 次"
+              + (summary.focusSeconds > 0 ? " · \(durationText(summary.focusSeconds))" : ""),
+            "bolt.horizontal", .green)
         }
         if !settings.recordDuration {
           Toggle("估算前台应用时长", isOn: $settings.recordDuration)
@@ -76,10 +81,12 @@ struct Overview: View {
             }
           }
           HStack(alignment: .top, spacing: 14) {
-            panel("应用排行", hint: totals.sampled ? "按活跃时长" : "按操作量") {
-              if summary.apps.isEmpty { Text("暂无应用记录").foregroundStyle(.secondary) }
-              ForEach(Array(summary.rankedApps.prefix(10)), id: \.self) { name in
-                let row = summary.apps[name]!
+            panel("应用分类", hint: "可在「设置 → 权限与忽略」调整规则") {
+              if summary.categories.isEmpty {
+                Text("暂无可归类记录").foregroundStyle(.secondary)
+              }
+              ForEach(Array(summary.rankedCategories.prefix(8)), id: \.self) { name in
+                let row = summary.categories[name]!
                 let fraction =
                   totals.sampled
                   ? Double(row.active) / Double(max(1, totals.active))
@@ -89,15 +96,44 @@ struct Overview: View {
                     Text(name).lineLimit(1)
                     Spacer()
                     Text("\(row.operations) 次").foregroundStyle(.secondary)
-                    if totals.sampled { Text(durationText(row.active)) }
+                    if totals.sampled && row.active > 0 { Text(durationText(row.active)) }
                   }
-                  ProgressView(value: fraction).tint(.teal)
+                  ProgressView(value: fraction).tint(.indigo)
                 }
               }
             }
             if !isDay {
-              panel("活动日历", hint: "点日期查看时间轴") {
+              panel("活动热力图", hint: "点击日期查看时间轴") {
                 calendarGrid
+                HStack(spacing: 4) {
+                  Spacer()
+                  Text("少").font(.caption2).foregroundStyle(.secondary)
+                  ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { w in
+                    RoundedRectangle(cornerRadius: 2)
+                      .fill(w == 0 ? Color.secondary.opacity(0.12) : Color.indigo.opacity(0.2 + w * 0.8))
+                      .frame(width: 10, height: 10)
+                  }
+                  Text("多").font(.caption2).foregroundStyle(.secondary)
+                }
+              }
+            }
+          }
+          panel("应用排行", hint: totals.sampled ? "按活跃时长" : "按操作量") {
+            if summary.apps.isEmpty { Text("暂无应用记录").foregroundStyle(.secondary) }
+            ForEach(Array(summary.rankedApps.prefix(10)), id: \.self) { name in
+              let row = summary.apps[name]!
+              let fraction =
+                totals.sampled
+                ? Double(row.active) / Double(max(1, totals.active))
+                : Double(row.operations) / Double(max(1, totals.operations))
+              VStack(spacing: 5) {
+                HStack {
+                  Text(name).lineLimit(1)
+                  Spacer()
+                  Text("\(row.operations) 次").foregroundStyle(.secondary)
+                  if totals.sampled { Text(durationText(row.active)) }
+                }
+                ProgressView(value: fraction).tint(.teal)
               }
             }
           }

@@ -19,11 +19,13 @@ private struct Snapshot {
   let report: Report
   let warning: String?
 
-  init(history: History, period: DateInterval, previous: DateInterval) {
+  init(history: History, period: DateInterval, previous: DateInterval, rulesText: String) {
     rows = history.rows.filter { $0.date >= period.start && $0.date < period.end }
     let earlier = history.rows.filter { $0.date >= previous.start && $0.date < period.start }
     report = Report(
-      summary: Summary(rows), previous: Summary(earlier), period: period, priorPeriod: previous)
+      summary: Summary(rows, rulesText: rulesText),
+      previous: Summary(earlier, rulesText: rulesText),
+      period: period, priorPeriod: previous)
     warning = history.warning
   }
 }
@@ -146,6 +148,7 @@ struct Dashboard: View {
     }
     .onChange(of: range) { _, _ in refresh() }
     .onChange(of: settings.logDirectory) { _, _ in refresh() }
+    .onChange(of: settings.categoryRulesText) { _, _ in refresh() }
     .sheet(isPresented: $adding) {
       JournalEditor(date: min(Date(), date)) { day in
         date = day
@@ -174,9 +177,10 @@ struct Dashboard: View {
     data = nil
     let current = range
     let previous = period.range(current.start.addingTimeInterval(-1))
+    let rules = settings.categoryRulesText
     LogWriter.shared.read(DateInterval(start: previous.start, end: current.end)) { history in
       guard request == token else { return }
-      data = Snapshot(history: history, period: current, previous: previous)
+      data = Snapshot(history: history, period: current, previous: previous, rulesText: rules)
     }
   }
 }

@@ -25,6 +25,22 @@ struct Report {
     } else {
       parts.append("没有时长采样，不能推断工作时间。")
     }
+    if summary.appSwitches > 0 || !summary.focusBlocks.isEmpty {
+      var rhythm = "应用切换 \(summary.appSwitches) 次"
+      if let switchHour = summary.peakSwitchHour {
+        rhythm += "（最频繁在 \(switchHour) 点前后，\(summary.hourlySwitches[switchHour]) 次）"
+      }
+      if !summary.focusBlocks.isEmpty {
+        rhythm += "；识别到 \(summary.focusBlocks.count) 段专注块（累计约 \(durationText(summary.focusSeconds))）"
+      }
+      parts.append(rhythm + "。")
+    }
+    let cats = summary.rankedCategories.prefix(6).map { name in
+      let stats = summary.categories[name]!
+      return "\(name) · \(stats.operations) 次"
+        + (stats.active > 0 ? " · 活跃约 \(durationText(stats.active))" : "")
+    }
+    if !cats.isEmpty { parts.append("应用分类\n" + cats.joined(separator: "\n")) }
     let apps = summary.rankedApps.prefix(8).map { name in
       let stats = summary.apps[name]!
       return "\(name.prefix(60)) · \(stats.operations) 次"
@@ -111,6 +127,27 @@ enum MarkdownReport {
     if t.manual > 0 {
       lines.append("- **手动项目用时**：\(durationText(t.manual))（独立统计，不与活跃时长相加）")
     }
+    if report.summary.appSwitches > 0 || !report.summary.focusBlocks.isEmpty {
+      lines.append(
+        "- **节奏指标**：应用切换 \(report.summary.appSwitches) 次 · 专注块 \(report.summary.focusBlocks.count) 段（约 \(durationText(report.summary.focusSeconds))）"
+      )
+    }
+
+    let cats = Array(report.summary.rankedCategories.prefix(8))
+    if !cats.isEmpty {
+      lines += [
+        "",
+        "## 应用分类",
+        "",
+        "| 分类 | 操作次数 | 估算活跃 |",
+        "| --- | ---: | ---: |",
+      ]
+      for name in cats {
+        let s = report.summary.categories[name]!
+        let activeText = s.active > 0 ? durationText(s.active) : "—"
+        lines.append("| \(name) | \(s.operations) | \(activeText) |")
+      }
+    }
 
     let apps = Array(report.summary.rankedApps.prefix(10))
     if !apps.isEmpty {
@@ -155,6 +192,8 @@ extension Report {
 /// 常用问题始终由确定的聚合结果回答，不需要模型。
 enum QuickQuestion: String, CaseIterable {
   case project = "哪个项目用时最多？"
+  case category = "哪个分类用得最多？"
+  case focus = "专注块和应用切换情况如何？"
   case peak = "什么时候操作最集中？"
   case habit = "和上期相比有什么变化？"
   case app = "哪个应用用得最多？"
@@ -171,6 +210,23 @@ enum QuickQuestion: String, CaseIterable {
       }
       let names = current.projects.filter { $0.value == high }.keys.sorted().joined(separator: "、")
       return "手动记录用时最多的项目是\(names)，用时 \(durationText(high))。"
+    case .category:
+      guard let first = current.rankedCategories.first, let stats = current.categories[first] else {
+        return "没有可归类的应用记录。"
+      }
+      if stats.active > 0 {
+        return "「\(first)」分类的前台活跃估算最长，约 \(durationText(stats.active))（\(stats.operations) 次操作）。"
+      }
+      return "「\(first)」分类记录的操作最多，共 \(stats.operations) 次。"
+    case .focus:
+      var text = "共检测到 \(current.appSwitches) 次应用切换"
+      if let hour = current.peakSwitchHour {
+        text += "，最集中在 \(hour) 点前后（\(current.hourlySwitches[hour]) 次）"
+      }
+      if current.focusBlocks.isEmpty {
+        return text + "。当前周期暂未识别到 10 分钟以上的连续同分类专注块。"
+      }
+      return text + "。识别到 \(current.focusBlocks.count) 段专注块，累计约 \(durationText(current.focusSeconds))。"
     case .peak:
       guard let peak = current.peak else { return "没有足够的操作记录来判断高峰时段。" }
       return "在所选范围内，\(peak) 点到 \(peak + 1) 点共记录 \(current.hours[peak].operations) 次操作，是操作最集中的时段之一。"
