@@ -18,6 +18,7 @@ final class Settings: ObservableObject {
     static let categoryRulesText = "categoryRulesText"
     static let lastBackupTimestamp = "lastBackupTimestamp"
     static let exportWidgetSnapshot = "exportWidgetSnapshot"
+    static let acceptSuiteEvents = "acceptSuiteEvents"
     static let dismissedWeeklyBriefKey = "dismissedWeeklyBriefKey"
     static let isPaused = "isPaused"
     static let launchAtLogin = "launchAtLogin"
@@ -28,7 +29,7 @@ final class Settings: ObservableObject {
     设计: Figma, Sketch, Photoshop, Illustrator, Blender, Keynote, Freeform
     沟通: WeChat, 微信, Slack, Discord, Teams, Zoom, DingTalk, 钉钉, Lark, 飞书, Mail, 邮件, Messages, 信息
     浏览器: Safari, Chrome, Arc, Firefox, Edge, Brave, Dia
-    文档: Obsidian, Notion, Notes, 备忘录, Pages, Word, Excel, Numbers, Typora, Bear, Craft
+    文档: MarkWrite, 墨写, Obsidian, Notion, Notes, 备忘录, Pages, Word, Excel, Numbers, Typora, Bear, Craft
     """
 
   private let defaults: UserDefaults
@@ -98,6 +99,10 @@ final class Settings: ObservableObject {
       }
     }
   }
+  /// 是否接收来自 LocalSuite（CalendarTodo / 墨写）的专注与写作里程碑事件
+  @Published var acceptSuiteEvents: Bool {
+    didSet { defaults.set(acceptSuiteEvents, forKey: Keys.acceptSuiteEvents) }
+  }
   /// 已收起的周报卡片标识（例如 2026-W51）
   @Published var dismissedWeeklyBriefKey: String {
     didSet { defaults.set(dismissedWeeklyBriefKey, forKey: Keys.dismissedWeeklyBriefKey) }
@@ -132,6 +137,7 @@ final class Settings: ObservableObject {
       Keys.idleFlushSeconds: 2.5,
       Keys.ignoredAppsText: "1Password\nBitwarden\n钥匙串\n密码\nPasswords\nKeychain",
       Keys.categoryRulesText: Self.defaultCategoryRules,
+      Keys.acceptSuiteEvents: true,
       Keys.isPaused: false,
       Keys.launchAtLogin: false,
     ])
@@ -150,6 +156,7 @@ final class Settings: ObservableObject {
       d.string(forKey: Keys.categoryRulesText) ?? Self.defaultCategoryRules
     self.lastBackupTimestamp = d.double(forKey: Keys.lastBackupTimestamp)
     self.exportWidgetSnapshot = d.bool(forKey: Keys.exportWidgetSnapshot)
+    self.acceptSuiteEvents = d.bool(forKey: Keys.acceptSuiteEvents)
     self.dismissedWeeklyBriefKey = d.string(forKey: Keys.dismissedWeeklyBriefKey) ?? ""
     self.isPaused = d.bool(forKey: Keys.isPaused)
     self.launchAtLogin = d.bool(forKey: Keys.launchAtLogin)

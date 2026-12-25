@@ -33,7 +33,11 @@ struct ActivityLoggerApp: App {
         .environmentObject(settings)
         .environmentObject(stats)
         .environmentObject(storage)
+        .onOpenURL { url in
+          appDelegate.handleIncomingURL(url)
+        }
     }
+    .handlesExternalEvents(matching: Set(["activitylogger", "dashboard", "log"]))
     .defaultSize(width: 1000, height: 720)
     .windowResizability(.contentMinSize)
     .onChange(of: appDelegate.openRequest) { _, _ in
@@ -53,20 +57,74 @@ struct ActivityLoggerApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
   @Published var openRequest = 0
 
+  private var lastHandledURL: (url: String, at: Date)?
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     openRequest += 1
     return false
   }
 
+  func application(_ application: NSApplication, open urls: [URL]) {
+    for url in urls {
+      handleIncomingURL(url)
+    }
+  }
+
+  func handleIncomingURL(_ url: URL) {
+    let now = Date()
+    if let prev = lastHandledURL, prev.url == url.absoluteString,
+      now.timeIntervalSince(prev.at) < 0.35
+    {
+      return
+    }
+    lastHandledURL = (url.absoluteString, now)
+    guard let command = ActivityURLCommand.parse(url) else { return }
+    switch command {
+    case .openDashboard:
+      openRequest += 1
+    case .logProject(let project, let minutes, let note):
+      if let event = try? LogProjectTimeIntent.makeEvent(
+        project: project, minutes: minutes, note: note)
+      {
+        LogWriter.shared.append(event) { ok in
+          if ok { StatsStore.shared.restore(force: true) }
+        }
+      }
+    }
+  }
+
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    installURLEventHandler()
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
     // 菜单栏常驻应用，不进 Dock
     NSApp.setActivationPolicy(.accessory)
+    installURLEventHandler()
     Bootstrap.start()
     if !UserDefaults.standard.bool(forKey: "didPresentActivityCenterV2") {
       DispatchQueue.main.async {
         self.openRequest += 1
       }
     }
+  }
+
+  private func installURLEventHandler() {
+    NSAppleEventManager.shared().setEventHandler(
+      self,
+      andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
+      forEventClass: AEEventClass(kInternetEventClass),
+      andEventID: AEEventID(kAEGetURL)
+    )
+  }
+
+  @objc private func handleGetURLEvent(
+    _ event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor
+  ) {
+    guard let raw = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
+      let url = URL(string: raw)
+    else { return }
+    handleIncomingURL(url)
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -85,6 +143,7 @@ enum Bootstrap {
     UsageMeter.shared.start()
     ClipboardWatcher.shared.start()
     StorageMeter.shared.start()
+    SuiteEventReceiver.shared.start()
 
     StatsStore.shared.restore()
   }

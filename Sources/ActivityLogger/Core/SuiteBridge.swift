@@ -1,0 +1,99 @@
+import AppKit
+import Foundation
+
+/// LocalSuite 协议解析（activitylogger://）
+enum ActivityURLCommand: Equatable {
+  case openDashboard
+  case logProject(project: String, minutes: Int, note: String?)
+
+  static func parse(_ url: URL) -> ActivityURLCommand? {
+    guard url.scheme?.lowercased() == "activitylogger" else { return nil }
+    let host = (url.host ?? "").lowercased()
+    let pathSegment = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+    let action = host.isEmpty ? pathSegment : host
+    let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    let query = Dictionary(
+      uniqueKeysWithValues: (components?.queryItems ?? []).compactMap { item -> (String, String)? in
+        guard let value = item.value else { return nil }
+        return (item.name.lowercased(), value)
+      }
+    )
+
+    switch action {
+    case "", "dashboard", "open":
+      return .openDashboard
+    case "log":
+      guard let project = query["project"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !project.isEmpty
+      else { return nil }
+      let rawMinutes = query["minutes"].flatMap(Int.init) ?? 0
+      let minutes = max(0, min(1440, rawMinutes))
+      let note = query["note"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+      return .logProject(project: project, minutes: minutes, note: (note?.isEmpty == false) ? note : nil)
+    default:
+      return nil
+    }
+  }
+}
+
+/// 监听 LocalSuite（CalendarTodo / 墨写）发出的实时脱敏事件并自动记入本机加密日志。
+final class SuiteEventReceiver {
+  static let shared = SuiteEventReceiver()
+
+  enum EventName {
+    static let focusEnded = Notification.Name("com.wanglinwuying.suite.focus.ended")
+    static let writingMilestone = Notification.Name("com.wanglinwuying.suite.writing.milestone")
+  }
+
+  private var observers: [NSObjectProtocol] = []
+
+  private init() {}
+
+  func start() {
+    guard observers.isEmpty else { return }
+    let dnc = DistributedNotificationCenter.default()
+
+    let focusObs = dnc.addObserver(forName: EventName.focusEnded, object: nil, queue: .main) { note in
+      guard Settings.shared.acceptSuiteEvents, !Settings.shared.isPaused else { return }
+      guard let event = Self.event(fromFocusUserInfo: note.userInfo) else { return }
+      LogWriter.shared.append(event) { ok in
+        if ok { StatsStore.shared.restore(force: true) }
+      }
+    }
+
+    let writingObs = dnc.addObserver(forName: EventName.writingMilestone, object: nil, queue: .main) { note in
+      guard Settings.shared.acceptSuiteEvents, !Settings.shared.isPaused else { return }
+      guard let event = Self.event(fromWritingMilestoneUserInfo: note.userInfo) else { return }
+      LogWriter.shared.append(event) { ok in
+        if ok { StatsStore.shared.restore(force: true) }
+      }
+    }
+
+    observers = [focusObs, writingObs]
+  }
+
+  static func event(fromFocusUserInfo userInfo: [AnyHashable: Any]?, date: Date = Date()) -> LogEvent? {
+    guard let userInfo else { return nil }
+    let completed = (userInfo["completed"] as? Bool) ?? false
+    let elapsedSeconds = (userInfo["elapsedSeconds"] as? Int) ?? 0
+    guard completed || elapsedSeconds >= 60 else { return nil }
+    let rawProject = (userInfo["project"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let project = rawProject.isEmpty ? "CalendarTodo 专注" : String(rawProject.prefix(80))
+    let minutes = max(1, min(1440, Int((Double(elapsedSeconds) / 60.0).rounded())))
+    let source = (userInfo["source"] as? String) ?? "CalendarTodo"
+    let note = completed ? "[\(source)] 完成专注时段（\(minutes) 分钟）" : "[\(source)] 提前结束专注（\(minutes) 分钟）"
+    return try? LogProjectTimeIntent.makeEvent(project: project, minutes: minutes, note: note, date: date)
+  }
+
+  static func event(fromWritingMilestoneUserInfo userInfo: [AnyHashable: Any]?, date: Date = Date()) -> LogEvent? {
+    guard let userInfo else { return nil }
+    let delta = (userInfo["wordsDelta"] as? Int) ?? 0
+    guard delta >= 50 else { return nil }
+    let rawProject = (userInfo["project"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let project = rawProject.isEmpty ? "墨写创作" : String(rawProject.prefix(80))
+    let totalWords = (userInfo["totalWords"] as? Int) ?? 0
+    let minutes = max(0, min(1440, (userInfo["minutes"] as? Int) ?? 0))
+    let note = "[MarkWrite] 本次净增 \(delta) 字（当前文档共 \(totalWords) 字）"
+    return try? LogProjectTimeIntent.makeEvent(project: project, minutes: minutes, note: note, date: date)
+  }
+}

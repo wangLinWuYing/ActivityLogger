@@ -458,4 +458,47 @@ extension ActivityTests {
     DailyIndex.clear(in: dir)
     XCTAssertFalse(FileManager.default.fileExists(atPath: cacheURL.path))
   }
+
+  func testLocalSuiteURLAndEventConversion() {
+    XCTAssertEqual(
+      ActivityURLCommand.parse(URL(string: "activitylogger://dashboard")!),
+      .openDashboard
+    )
+    XCTAssertEqual(
+      ActivityURLCommand.parse(URL(string: "activitylogger://log?project=MarkWrite&minutes=25&note=Ch1")!),
+      .logProject(project: "MarkWrite", minutes: 25, note: "Ch1")
+    )
+    XCTAssertNil(ActivityURLCommand.parse(URL(string: "activitylogger://log?minutes=25")!))
+
+    let focusEvent = SuiteEventReceiver.event(fromFocusUserInfo: [
+      "project": "写第三章",
+      "elapsedSeconds": 1500,
+      "completed": true,
+      "source": "CalendarTodo",
+    ])
+    XCTAssertEqual(focusEvent?.project, "写第三章")
+    XCTAssertEqual(focusEvent?.seconds, 1500)
+    XCTAssertTrue(focusEvent?.note?.contains("CalendarTodo") == true)
+
+    let writingEvent = SuiteEventReceiver.event(fromWritingMilestoneUserInfo: [
+      "project": "潮汐邮局",
+      "wordsDelta": 420,
+      "totalWords": 3200,
+      "minutes": 30,
+      "source": "MarkWrite",
+    ])
+    XCTAssertEqual(writingEvent?.project, "潮汐邮局")
+    XCTAssertEqual(writingEvent?.seconds, 1800)
+    XCTAssertTrue(writingEvent?.note?.contains("420") == true)
+
+    // 少于 50 字的细碎保存不刷屏记入里程碑
+    XCTAssertNil(SuiteEventReceiver.event(fromWritingMilestoneUserInfo: [
+      "project": "潮汐邮局",
+      "wordsDelta": 12,
+    ]))
+
+    // 默认分类规则已包含 墨写 / MarkWrite
+    XCTAssertEqual(Settings.category(for: "墨写", rulesText: Settings.defaultCategoryRules), "文档")
+    XCTAssertEqual(Settings.category(for: "MarkWrite", rulesText: Settings.defaultCategoryRules), "文档")
+  }
 }

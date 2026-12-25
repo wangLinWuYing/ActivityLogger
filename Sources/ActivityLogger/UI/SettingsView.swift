@@ -119,10 +119,10 @@ private struct GeneralSettingsTab: View {
         }
       }
 
-      Section("系统生态集成（快捷指令 / 桌面快照）") {
+      Section("系统生态集成（LocalSuite / 快捷指令 / 桌面快照）") {
         Toggle("导出只读聚合快照（widget-snapshot.json）", isOn: $settings.exportWidgetSnapshot)
         HStack {
-          Text("仅包含今日与近 7 天聚合数字，不含备注正文。可供桌面小组件、Raycast 或快捷指令读取。")
+          Text("仅包含今日与近 7 天聚合数字，不含备注正文。可供 CalendarTodo 时间洞察、桌面小组件或快捷指令读取。")
             .font(.caption)
             .foregroundStyle(.secondary)
           Spacer()
@@ -133,6 +133,10 @@ private struct GeneralSettingsTab: View {
             .controlSize(.small)
           }
         }
+        Toggle("自动接收 CalendarTodo 专注与墨写写作里程碑", isOn: $settings.acceptSuiteEvents)
+        Text("仅记录项目名、时长与脱敏字数增量，不保存正文。已注册 activitylogger://dashboard 与 activitylogger://log。")
+          .font(.caption)
+          .foregroundStyle(.secondary)
         Text("已在系统「快捷指令」中注册「记录项目用时」和「获取今日活动摘要」。")
           .font(.caption)
           .foregroundStyle(.secondary)
