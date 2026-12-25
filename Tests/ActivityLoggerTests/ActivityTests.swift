@@ -179,4 +179,92 @@ extension ActivityTests {
     let second = Archive(directory: dir, key: LocalKey(service: service).get)
     XCTAssertEqual(second.read(Period.day.range(now)).rows.count, 1)
   }
+
+  func testEncryptedBackupRoundTripAndDeduplication() throws {
+    try store.append(example("typing", keys: 15))
+    try store.append(
+      LogEvent(time: now.iso8601MS, type: "journal", seconds: 900, project: "备份测试", note: "仅本地备注"))
+    let backupURL = dir.appendingPathComponent("test.albak")
+    let exportedCount = try BackupManager.exportBackup(
+      from: store, to: backupURL, password: "strong-password-1", iterations: 1000)
+    XCTAssertEqual(exportedCount, 2)
+
+    let rawText = try String(contentsOf: backupURL, encoding: .utf8)
+    XCTAssertFalse(rawText.contains("备份测试"))
+    XCTAssertFalse(rawText.contains("仅本地备注"))
+
+    let targetDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: targetDir) }
+    let otherKey = SymmetricKey(size: .bits256)
+    let targetArchive = Archive(directory: targetDir, key: { _ in otherKey })
+
+    XCTAssertThrowsError(
+      try BackupManager.importBackup(from: backupURL, into: targetArchive, password: "wrong-pass"))
+
+    let firstImport = try BackupManager.importBackup(
+      from: backupURL, into: targetArchive, password: "strong-password-1")
+    XCTAssertEqual(firstImport.imported, 2)
+    XCTAssertEqual(firstImport.skippedDuplicates, 0)
+
+    let secondImport = try BackupManager.importBackup(
+      from: backupURL, into: targetArchive, password: "strong-password-1")
+    XCTAssertEqual(secondImport.imported, 0)
+    XCTAssertEqual(secondImport.skippedDuplicates, 2)
+
+    let rows = targetArchive.read(Period.day.range(now)).rows
+    XCTAssertEqual(rows.count, 2)
+  }
+
+  func testLegacyJSONLMigrationDropsSensitiveFields() throws {
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let legacy = """
+      {"time":"\(now.iso8601MS)","type":"copy","app":"Safari","text":"密码原文不应迁移"}
+      {"time":"\(now.iso8601MS)","type":"typing","app":"Xcode","key_count":42,"text":"secret"}
+      corrupt-line
+      """
+    let legacyFile = dir.appendingPathComponent(now.dayKey + ".jsonl")
+    try legacy.write(to: legacyFile, atomically: true, encoding: .utf8)
+
+    let result = try BackupManager.migrateLegacyJSONL(in: store)
+    XCTAssertEqual(result.migratedFiles, 1)
+    XCTAssertEqual(result.migratedEvents, 2)
+    XCTAssertEqual(result.skippedLines, 1)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: legacyFile.path))
+
+    let migratedDir = try XCTUnwrap(result.archiveDirectory)
+    XCTAssertTrue(
+      FileManager.default.fileExists(
+        atPath: migratedDir.appendingPathComponent(now.dayKey + ".jsonl").path))
+
+    let readBack = store.read(Period.day.range(now)).rows
+    XCTAssertEqual(readBack.count, 2)
+    XCTAssertFalse(readBack.contains { $0.matches("密码原文") })
+    XCTAssertFalse(readBack.contains { $0.matches("secret") })
+  }
+
+  func testMarkdownReportExcludesNotesAndIncludesTables() throws {
+    try store.append(example("typing", keys: 10))
+    try store.append(example("active", seconds: 120))
+    try store.append(
+      LogEvent(time: now.iso8601MS, type: "journal", seconds: 1800, project: "周报项目", note: "私密内容"))
+    let summary = Summary(store.read(Period.day.range(now)).rows)
+    let report = Report(
+      summary: summary, previous: Summary(), period: Period.day.range(now),
+      priorPeriod: Period.day.range(now.addingTimeInterval(-86400)))
+    let md = report.markdown
+    XCTAssertTrue(md.contains("# 活动报告"))
+    XCTAssertTrue(md.contains("常用应用"))
+    XCTAssertTrue(md.contains("周报项目"))
+    XCTAssertTrue(md.contains("30 分 0 秒"))
+    XCTAssertFalse(md.contains("私密内容"))
+  }
+
+  func testUsageMeterRespectsSuspendedFlag() {
+    XCTAssertNil(
+      UsageMeter.sample(
+        from: now, to: now.addingTimeInterval(15), idle: 0, app: "Xcode", suspended: true))
+    XCTAssertNotNil(
+      UsageMeter.sample(
+        from: now, to: now.addingTimeInterval(15), idle: 0, app: "Xcode", suspended: false))
+  }
 }

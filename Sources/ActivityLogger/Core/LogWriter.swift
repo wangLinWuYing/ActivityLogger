@@ -181,4 +181,49 @@ final class LogWriter {
   }
 
   func drain() { queue.sync {} }
+
+  func exportBackup(to url: URL, password: String, done: @escaping (Result<Int, Error>) -> Void) {
+    let path = Settings.shared.logDirectory
+    queue.async {
+      let archive = Archive(directory: URL(fileURLWithPath: path), key: self.local.get)
+      let result = Result {
+        try BackupManager.exportBackup(from: archive, to: url, password: password)
+      }
+      DispatchQueue.main.async { done(result) }
+    }
+  }
+
+  func importBackup(
+    from url: URL, password: String, done: @escaping (Result<BackupManager.ImportResult, Error>) -> Void
+  ) {
+    let path = Settings.shared.logDirectory
+    queue.async {
+      let archive = Archive(directory: URL(fileURLWithPath: path), key: self.local.get)
+      let result = Result {
+        try BackupManager.importBackup(from: url, into: archive, password: password)
+      }
+      DispatchQueue.main.async {
+        if case .success = result {
+          StatsStore.shared.restore(force: true)
+          StorageMeter.shared.rescan()
+        }
+        done(result)
+      }
+    }
+  }
+
+  func migrateLegacyJSONL(done: @escaping (Result<BackupManager.MigrationResult, Error>) -> Void) {
+    let path = Settings.shared.logDirectory
+    queue.async {
+      let archive = Archive(directory: URL(fileURLWithPath: path), key: self.local.get)
+      let result = Result { try BackupManager.migrateLegacyJSONL(in: archive) }
+      DispatchQueue.main.async {
+        if case .success = result {
+          StatsStore.shared.restore(force: true)
+          StorageMeter.shared.rescan()
+        }
+        done(result)
+      }
+    }
+  }
 }

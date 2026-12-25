@@ -85,6 +85,73 @@ enum CSV {
   }
 }
 
+/// 生成可直接粘贴至 Obsidian / Notion 等笔记工具的 Markdown 汇总报告（不含备注正文）。
+enum MarkdownReport {
+  static func render(_ report: Report) -> String {
+    let t = report.summary.totals
+    let prev = report.previous.totals
+    var lines: [String] = [
+      "# 活动报告（\(report.period.title)）",
+      "",
+      "> 由 ActivityLogger 本地生成，不含备注正文与敏感原文。仅统计已记录数据。",
+      "",
+      "## 总览",
+      "",
+      "- **操作总量**：\(t.operations) 次（上期 \(prev.operations) 次）",
+      "  - 双击：\(t.clicks) 次",
+      "  - 剪贴板变化：\(t.copies) 次",
+      "  - 输入：\(t.sessions) 段（\(t.keys) 键）",
+    ]
+    if let peak = report.summary.peak {
+      lines.append("- **峰值时段**：\(peak):00 – \(peak + 1):00（\(report.summary.hours[peak].operations) 次）")
+    }
+    if t.sampled {
+      lines.append("- **估算时长**：活跃 \(durationText(t.active)) · 空闲 \(durationText(t.idle))")
+    }
+    if t.manual > 0 {
+      lines.append("- **手动项目用时**：\(durationText(t.manual))（独立统计，不与活跃时长相加）")
+    }
+
+    let apps = Array(report.summary.rankedApps.prefix(10))
+    if !apps.isEmpty {
+      lines += [
+        "",
+        "## 常用应用",
+        "",
+        "| 应用 | 操作次数 | 估算活跃 |",
+        "| --- | ---: | ---: |",
+      ]
+      for name in apps {
+        let s = report.summary.apps[name]!
+        let safe = name.replacingOccurrences(of: "|", with: "\\|")
+        let activeText = s.active > 0 ? durationText(s.active) : "—"
+        lines.append("| \(safe) | \(s.operations) | \(activeText) |")
+      }
+    }
+
+    let projects = report.summary.projects.sorted { $0.value > $1.value }.prefix(15)
+    if !projects.isEmpty {
+      lines += [
+        "",
+        "## 项目用时（手动登记）",
+        "",
+        "| 项目 | 时长 |",
+        "| --- | ---: |",
+      ]
+      for (name, seconds) in projects {
+        let safe = name.replacingOccurrences(of: "|", with: "\\|")
+        lines.append("| \(safe) | \(durationText(seconds)) |")
+      }
+    }
+
+    return lines.joined(separator: "\n") + "\n"
+  }
+}
+
+extension Report {
+  var markdown: String { MarkdownReport.render(self) }
+}
+
 /// 常用问题始终由确定的聚合结果回答，不需要模型。
 enum QuickQuestion: String, CaseIterable {
   case project = "哪个项目用时最多？"

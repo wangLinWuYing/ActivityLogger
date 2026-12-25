@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AssistantPanel: View {
   let report: Report
@@ -7,6 +9,8 @@ struct AssistantPanel: View {
   @State private var answer = ""
   @State private var task: Task<Void, Never>?
   @State private var failed = false
+  @State private var copied = false
+  @State private var exportError: String?
   @State private var selected: QuickQuestion = .app
 
   var body: some View {
@@ -20,7 +24,19 @@ struct AssistantPanel: View {
           Text(selected.answer(report)).textSelection(.enabled)
           Divider()
         }
-        Label("活动摘要", systemImage: "chart.bar.doc.horizontal").font(.title2.bold())
+        HStack {
+          Label("活动摘要", systemImage: "chart.bar.doc.horizontal").font(.title2.bold())
+          Spacer()
+          Button(copied ? "已复制" : "复制 Markdown") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(report.markdown, forType: .string)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+          }
+          .disabled(empty)
+          Button("导出 Markdown") { exportMarkdown() }
+            .disabled(empty)
+        }
         Text("下方由本地统计直接生成。当前周期可能尚未结束，无记录的时段无法推断。")
           .foregroundStyle(.secondary)
         Text(report.facts)
@@ -64,6 +80,26 @@ struct AssistantPanel: View {
     .onDisappear {
       task?.cancel()
       task = nil
+    }
+    .alert(
+      "导出失败", isPresented: Binding(get: { exportError != nil }, set: { _ in exportError = nil })
+    ) {
+      Button("好") { exportError = nil }
+    } message: {
+      Text(exportError ?? "")
+    }
+  }
+
+  private func exportMarkdown() {
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+    panel.nameFieldStringValue = "活动报告-\(report.period.start.dayKey).md"
+    panel.message = "导出 Markdown 聚合报告（不含备注正文）。"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+      try report.markdown.write(to: url, atomically: true, encoding: .utf8)
+    } catch {
+      exportError = error.localizedDescription
     }
   }
 

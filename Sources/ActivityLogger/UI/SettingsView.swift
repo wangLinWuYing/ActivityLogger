@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
   var body: some View {
@@ -11,7 +12,7 @@ struct SettingsView: View {
       AboutTab()
         .tabItem { Label("关于", systemImage: "info.circle") }
     }
-    .frame(width: 500, height: 480)
+    .frame(width: 520, height: 540)
   }
 }
 
@@ -20,6 +21,8 @@ struct SettingsView: View {
 private struct GeneralSettingsTab: View {
   @EnvironmentObject var settings: Settings
   @EnvironmentObject var storage: StorageMeter
+  @State private var backupMessage: String?
+  @State private var busy = false
 
   var body: some View {
     Form {
@@ -74,6 +77,25 @@ private struct GeneralSettingsTab: View {
         }
       }
 
+      Section("备份、恢复与迁移") {
+        HStack {
+          Button("导出加密备份…") { exportBackup() }
+          Button("导入加密备份…") { importBackup() }
+          Button("迁移旧版 JSONL") { migrateLegacy() }
+        }
+        .disabled(busy)
+        if let backupMessage {
+          Text(backupMessage)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+          Text("备份使用你的口令加密（.albak），换机导入时自动用新机器钥匙串密钥重加密。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+      }
+
       Section {
         Toggle("开机自动启动", isOn: $settings.launchAtLogin)
           .onChange(of: settings.launchAtLogin) { _, newValue in
@@ -83,6 +105,96 @@ private struct GeneralSettingsTab: View {
     }
     .formStyle(.grouped)
     .padding()
+  }
+
+  private func promptPassword(title: String, message: String, confirm: Bool) -> String? {
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText = message
+    alert.addButton(withTitle: "确定")
+    alert.addButton(withTitle: "取消")
+    let stack = NSStackView()
+    stack.orientation = .vertical
+    stack.spacing = 6
+    stack.frame = NSRect(x: 0, y: 0, width: 260, height: confirm ? 54 : 24)
+    let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+    field.placeholderString = "至少 6 位口令"
+    stack.addArrangedSubview(field)
+    let confirmField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+    confirmField.placeholderString = "再次输入口令"
+    if confirm { stack.addArrangedSubview(confirmField) }
+    alert.accessoryView = stack
+    alert.window.initialFirstResponder = field
+    guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+    let password = field.stringValue
+    if confirm && password != confirmField.stringValue {
+      backupMessage = "两次输入的口令不一致。"
+      return nil
+    }
+    return password
+  }
+
+  private func exportBackup() {
+    guard
+      let password = promptPassword(
+        title: "导出加密备份", message: "请设置备份口令（至少 6 个字符）。请妥善保存口令，遗忘后无法恢复。", confirm: true)
+    else { return }
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [UTType(filenameExtension: "albak") ?? .data]
+    panel.nameFieldStringValue = "ActivityLogger-备份-\(Date().dayKey).albak"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    busy = true
+    backupMessage = "正在导出…"
+    LogWriter.shared.exportBackup(to: url, password: password) { result in
+      busy = false
+      switch result {
+      case .success(let count):
+        backupMessage = "已导出 \(count) 条记录到 \(url.lastPathComponent)。"
+      case .failure(let error):
+        backupMessage = "导出失败：\(error.localizedDescription)"
+      }
+    }
+  }
+
+  private func importBackup() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [UTType(filenameExtension: "albak") ?? .data]
+    panel.allowsMultipleSelection = false
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    guard
+      let password = promptPassword(
+        title: "导入加密备份", message: "请输入导出该备份时设置的口令。", confirm: false)
+    else { return }
+    busy = true
+    backupMessage = "正在导入…"
+    LogWriter.shared.importBackup(from: url, password: password) { result in
+      busy = false
+      switch result {
+      case .success(let res):
+        backupMessage = "已导入 \(res.imported) 条新记录，跳过 \(res.skippedDuplicates) 条重复记录。"
+      case .failure(let error):
+        backupMessage = "导入失败：\(error.localizedDescription)"
+      }
+    }
+  }
+
+  private func migrateLegacy() {
+    busy = true
+    backupMessage = "正在扫描并迁移旧版 JSONL…"
+    LogWriter.shared.migrateLegacyJSONL { result in
+      busy = false
+      switch result {
+      case .success(let res):
+        if res.migratedFiles == 0 {
+          backupMessage = "当前目录没有需要迁移的旧版 .jsonl 文件。"
+        } else {
+          backupMessage =
+            "已迁移 \(res.migratedFiles) 个文件（\(res.migratedEvents) 条统计记录，跳过 \(res.skippedLines) 行异常数据），原文件已移至 legacy-migrated/。"
+        }
+      case .failure(let error):
+        backupMessage = "迁移失败：\(error.localizedDescription)"
+      }
+    }
   }
 
   private func chooseDirectory() {
