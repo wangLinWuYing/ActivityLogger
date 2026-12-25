@@ -85,6 +85,40 @@ final class StorageMeter: ObservableObject {
     return total
   }
 
+  /// 扫描文件名符合 yyyy-MM-dd.(al2|jsonl) 且早于指定天数的日志文件。
+  /// 仅用于用户显式确认后的清理，不会自动调用。
+  static func oldLogFiles(
+    olderThanDays days: Int, in path: String, referenceDate: Date = Date()
+  ) -> (files: [URL], bytes: Int64) {
+    guard days > 0 else { return ([], 0) }
+    guard let cutoff = Period.calendar.date(byAdding: .day, value: -days, to: referenceDate) else {
+      return ([], 0)
+    }
+    let cutoffKey = cutoff.dayKey
+    let dir = URL(fileURLWithPath: path, isDirectory: true)
+    let fm = FileManager.default
+    guard
+      let items = try? fm.contentsOfDirectory(
+        at: dir, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+        options: [.skipsHiddenFiles])
+    else { return ([], 0) }
+
+    var matched: [URL] = []
+    var total: Int64 = 0
+    for url in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+      let ext = url.pathExtension.lowercased()
+      guard ext == "al2" || ext == "jsonl" else { continue }
+      let stem = url.deletingPathExtension().lastPathComponent
+      guard stem.count == 10, stem < cutoffKey,
+        let attrs = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+        attrs.isRegularFile == true
+      else { continue }
+      matched.append(url)
+      total += Int64(attrs.fileSize ?? 0)
+    }
+    return (matched, total)
+  }
+
   // MARK: - 通知
 
   private func requestNotificationAuthorization() {

@@ -312,4 +312,18 @@ extension ActivityTests {
     XCTAssertTrue(report.markdown.contains("应用分类"))
     XCTAssertTrue(report.markdown.contains("专注块 1 段"))
   }
+
+  func testOldLogFilesSelection() throws {
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let oldFile = dir.appendingPathComponent("2026-08-01.al2")
+    let recentFile = dir.appendingPathComponent("2026-12-20.al2")
+    let noteFile = dir.appendingPathComponent("readme.txt")
+    try Data("old-log".utf8).write(to: oldFile)
+    try Data("recent-log".utf8).write(to: recentFile)
+    try Data("ignore-me".utf8).write(to: noteFile)
+
+    let found = StorageMeter.oldLogFiles(olderThanDays: 90, in: dir.path, referenceDate: now)
+    XCTAssertEqual(found.files.map(\.lastPathComponent), ["2026-08-01.al2"])
+    XCTAssertEqual(found.bytes, Int64("old-log".utf8.count))
+  }
 }

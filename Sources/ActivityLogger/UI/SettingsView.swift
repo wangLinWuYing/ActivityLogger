@@ -49,9 +49,14 @@ private struct GeneralSettingsTab: View {
           Spacer()
           Button("重新统计") { storage.rescan() }
         }
-        Text("超过阈值只弹系统通知、菜单栏图标变红，不会删除任何记录。")
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        HStack {
+          Text("超过阈值只弹系统通知、菜单栏图标变红，不会自动删除。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Spacer()
+          Button("清理 90 天前日志…") { confirmCleanup(days: 90) }
+            .controlSize(.small)
+        }
       }
 
       Section("记录内容开关") {
@@ -207,6 +212,31 @@ private struct GeneralSettingsTab: View {
     if panel.runModal() == .OK, let url = panel.url {
       settings.logDirectory = url.path
     }
+  }
+
+  private func confirmCleanup(days: Int) {
+    let result = StorageMeter.oldLogFiles(olderThanDays: days, in: settings.logDirectory)
+    if result.files.isEmpty {
+      backupMessage = "没有早于 \(days) 天的日志文件需要清理。"
+      return
+    }
+    let alert = NSAlert()
+    alert.messageText = "将 \(result.files.count) 个旧日志文件移到废纸篓？"
+    alert.informativeText =
+      "将清理 \(days) 天前的日志文件，共 \(MenuRootView.formatMB(result.bytes))。文件会移入废纸篓，不会永久删除，建议清理前先导出加密备份。"
+    alert.alertStyle = .warning
+    alert.addButton(withTitle: "移到废纸篓")
+    alert.addButton(withTitle: "取消")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    var moved = 0
+    for url in result.files {
+      if (try? FileManager.default.trashItem(at: url, resultingItemURL: nil)) != nil {
+        moved += 1
+      }
+    }
+    storage.rescan()
+    StatsStore.shared.restore(force: true)
+    backupMessage = "已将 \(moved) 个旧日志文件移到废纸篓。"
   }
 
   private func openFolder() {
