@@ -25,7 +25,23 @@ Built purely with **Swift, SwiftUI, Charts, CryptoKit, Security, CommonCrypto, a
 
 ---
 
-## Build & Verify
+## Install
+
+### Homebrew (Recommended)
+
+```bash
+brew install --cask wangLinWuYing/tap/activitylogger
+```
+
+To upgrade:
+
+```bash
+brew upgrade --cask wangLinWuYing/tap/activitylogger
+```
+
+> Because the app is ad-hoc signed, right-click `ActivityLogger.app` in Finder → **Open** on first launch if Gatekeeper prompts.
+
+## Build from Source
 
 Requires macOS 14+ and Xcode / Swift 5.9+. On-device LLM generation requires macOS 26+ SDK & runtime with Apple Intelligence enabled.
 

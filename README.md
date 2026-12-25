@@ -29,7 +29,21 @@
 
 ## 快速开始
 
-### 环境要求
+### 通过 Homebrew 安装（推荐）
+
+```bash
+brew install --cask wangLinWuYing/tap/activitylogger
+```
+
+更新到最新版本：
+
+```bash
+brew upgrade --cask wangLinWuYing/tap/activitylogger
+```
+
+> 由于为 ad-hoc 自签名版本，首次打开如遇系统拦截，请在 Finder 中右键「应用程序」里的 `ActivityLogger.app` → 点击「打开」确认一次。
+
+### 环境要求（从源码构建）
 
 - macOS 14.0 或更高版本
 - 带 macOS 14+ SDK 的 Xcode / Swift 5.9+
