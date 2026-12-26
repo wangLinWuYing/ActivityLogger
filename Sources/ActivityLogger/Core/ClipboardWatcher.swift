@@ -16,6 +16,7 @@ final class ClipboardWatcher {
     timer?.invalidate()
     resetBaseline()
     let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
+    timer.tolerance = 0.2
     RunLoop.main.add(timer, forMode: .common)
     self.timer = timer
   }
@@ -26,15 +27,18 @@ final class ClipboardWatcher {
 
   private func tick() {
     let settings = Settings.shared
-    let current = AppInspector.frontmostName
     let count = NSPasteboard.general.changeCount
-    defer {
-      previous = current
-      last = count
+    guard count != last else {
+      previous = AppInspector.frontmostName
+      return
     }
-    guard settings.recordCopy, !settings.isPaused, count != last,
-      !settings.isIgnored(current), !settings.isIgnored(previous)
+    let current = AppInspector.frontmostName
+    let prev = previous
+    previous = current
+    last = count
+    guard settings.recordCopy, !settings.isPaused,
+      !settings.isIgnored(current), !settings.isIgnored(prev)
     else { return }
-    Recorder.record(LogEvent(type: "copy", app: Self.source(before: previous, after: current)))
+    Recorder.record(LogEvent(type: "copy", app: Self.source(before: prev, after: current)))
   }
 }

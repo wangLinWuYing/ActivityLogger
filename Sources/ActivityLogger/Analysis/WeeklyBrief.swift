@@ -46,9 +46,9 @@ struct WeeklyBrief: Equatable {
     return parts.joined(separator: " · ")
   }
 
-  static func lastCompletedWeek(relativeTo now: Date = Date()) -> (
-    weekKey: String, current: DateInterval, prior: DateInterval
-  ) {
+  typealias WeekSpec = (weekKey: String, current: DateInterval, prior: DateInterval)
+
+  static func lastCompletedWeek(relativeTo now: Date = Date()) -> WeekSpec {
     let thisWeek = Period.week.range(now)
     let lastWeek = Period.week.previousRange(for: thisWeek)
     let priorWeek = Period.week.previousRange(for: lastWeek)
@@ -60,13 +60,8 @@ struct WeeklyBrief: Equatable {
   }
 
   static func build(
-    rows: [Activity], rulesText: String, relativeTo now: Date = Date()
+    currentSummary summary: Summary, priorSummary prior: Summary, spec: WeekSpec
   ) -> WeeklyBrief {
-    let spec = lastCompletedWeek(relativeTo: now)
-    let currentRows = rows.filter { $0.date >= spec.current.start && $0.date < spec.current.end }
-    let priorRows = rows.filter { $0.date >= spec.prior.start && $0.date < spec.prior.end }
-    let summary = Summary(currentRows, rulesText: rulesText)
-    let prior = Summary(priorRows, rulesText: rulesText)
     let report = Report(
       summary: summary, previous: prior, period: spec.current, priorPeriod: spec.prior)
     return WeeklyBrief(
@@ -84,6 +79,17 @@ struct WeeklyBrief: Equatable {
       topApp: summary.rankedApps.first,
       markdown: report.markdown
     )
+  }
+
+  static func build(
+    rows: [Activity], rulesText: String, relativeTo now: Date = Date()
+  ) -> WeeklyBrief {
+    let spec = lastCompletedWeek(relativeTo: now)
+    let currentRows = rows.filter { $0.date >= spec.current.start && $0.date < spec.current.end }
+    let priorRows = rows.filter { $0.date >= spec.prior.start && $0.date < spec.prior.end }
+    let summary = Summary(currentRows, rulesText: rulesText)
+    let prior = Summary(priorRows, rulesText: rulesText)
+    return build(currentSummary: summary, priorSummary: prior, spec: spec)
   }
 
   func polishWithLocalModel() async throws -> String {

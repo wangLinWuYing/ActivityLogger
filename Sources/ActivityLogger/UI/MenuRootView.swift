@@ -138,7 +138,7 @@ struct MenuRootView: View {
     .frame(width: 310)
     .onAppear {
       permissions.refresh()
-      stats.restore(force: true)
+      stats.restore(force: false)
     }
   }
 

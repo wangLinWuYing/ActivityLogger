@@ -110,7 +110,51 @@ enum DailyIndex {
     try? FileManager.default.removeItem(at: cacheURL(for: logDirectory))
   }
 
-  /// 对大范围区间优先命中历史日期的加密聚合缓存，大幅加速年度热力图与长周期统计。
+  /// 一次性扫描目录构造所有日文件的指纹映射，避免逐天多次 stat 系统调用。
+  private static func buildFingerprintMap(in directory: URL) -> [String: String] {
+    let fm = FileManager.default
+    guard
+      let items = try? fm.contentsOfDirectory(
+        at: directory,
+        includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+        options: [.skipsHiddenFiles]
+      )
+    else { return [:] }
+
+    var perDay: [String: (jsonl: String?, al2: String?)] = [:]
+    for url in items {
+      let ext = url.pathExtension
+      guard ext == "jsonl" || ext == "al2" else { continue }
+      let stem = url.deletingPathExtension().lastPathComponent
+      guard stem.count == 10 else { continue }
+      guard let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+      else { continue }
+      let size = vals.fileSize ?? 0
+      let mtime = vals.contentModificationDate?.timeIntervalSince1970 ?? 0
+      let token = "\(ext):\(size):\(Int64((mtime * 1000).rounded()))"
+      var slot = perDay[stem] ?? (nil, nil)
+      if ext == "jsonl" {
+        slot.jsonl = token
+      } else {
+        slot.al2 = token
+      }
+      perDay[stem] = slot
+    }
+
+    var map: [String: String] = [:]
+    map.reserveCapacity(perDay.count)
+    for (stem, slot) in perDay {
+      switch (slot.jsonl, slot.al2) {
+      case let (j?, a?): map[stem] = "\(j)|\(a)"
+      case let (j?, nil): map[stem] = j
+      case let (nil, a?): map[stem] = a
+      case (nil, nil): break
+      }
+    }
+    return map
+  }
+
+  /// 对大范围区间优先命中历史日期的加密聚合缓存，并对未命中日期按文件单次读取分桶，消除 3x 重复解密。
   static func summarize(
     interval: DateInterval,
     archive: Archive,
@@ -122,24 +166,78 @@ enum DailyIndex {
     let secret = try? archive.key(false)
     var cache = secret.map { loadCache(from: fileURL, key: $0, expectedRulesHash: hash) }
       ?? DailyIndexCache(version: 1, rulesHash: hash, entries: [:])
-
-    var merged = Summary()
+    let fpMap = buildFingerprintMap(in: archive.directory)
     var dirty = false
+    let res = summarizeSingle(
+      interval: interval, archive: archive, rulesText: rulesText,
+      todayKey: todayKey, fpMap: fpMap, cache: &cache, dirty: &dirty)
+    if dirty, let secret {
+      saveCache(cache, to: fileURL, key: secret)
+    }
+    return res
+  }
+
+  /// 一次加解密缓存文件，同时计算 current 与 previous 两个周期。
+  static func summarizePair(
+    current: DateInterval,
+    previous: DateInterval,
+    archive: Archive,
+    rulesText: String,
+    todayKey: String = Date().dayKey
+  ) -> (current: QueryResult, previous: QueryResult) {
+    let hash = rulesHash(rulesText)
+    let fileURL = cacheURL(for: archive.directory)
+    let secret = try? archive.key(false)
+    var cache = secret.map { loadCache(from: fileURL, key: $0, expectedRulesHash: hash) }
+      ?? DailyIndexCache(version: 1, rulesHash: hash, entries: [:])
+    let fpMap = buildFingerprintMap(in: archive.directory)
+    var dirty = false
+    let cur = summarizeSingle(
+      interval: current, archive: archive, rulesText: rulesText,
+      todayKey: todayKey, fpMap: fpMap, cache: &cache, dirty: &dirty)
+    let prev = summarizeSingle(
+      interval: previous, archive: archive, rulesText: rulesText,
+      todayKey: todayKey, fpMap: fpMap, cache: &cache, dirty: &dirty)
+    if dirty, let secret {
+      saveCache(cache, to: fileURL, key: secret)
+    }
+    return (cur, prev)
+  }
+
+  private static func summarizeSingle(
+    interval: DateInterval,
+    archive: Archive,
+    rulesText: String,
+    todayKey: String,
+    fpMap: [String: String],
+    cache: inout DailyIndexCache,
+    dirty: inout Bool
+  ) -> QueryResult {
+    var merged = Summary()
     var hits = 0
     var misses = 0
-    var skippedTotal = 0
-    var failures: [String] = []
     let cal = Period.calendar
 
-    var seenFailures = Set<String>()
+    struct MissedDay {
+      let dayKey: String
+      let dayStart: Date
+      let fp: String
+      let isHistorical: Bool
+      let prevKey: String
+      let nextKey: String
+    }
+
+    var missedDays: [MissedDay] = []
+    var neededFileKeys = Set<String>()
+
     for day in interval.days {
       let dayKey = day.dayKey
       let dayStart = cal.startOfDay(for: day)
       let prevKey = cal.date(byAdding: .day, value: -1, to: dayStart)?.dayKey ?? ""
       let nextKey = cal.date(byAdding: .day, value: 1, to: dayStart)?.dayKey ?? ""
-      let dayFP = sourceFingerprint(for: dayKey, in: archive.directory)
-      let prevFP = sourceFingerprint(for: prevKey, in: archive.directory)
-      let nextFP = sourceFingerprint(for: nextKey, in: archive.directory)
+      let dayFP = fpMap[dayKey] ?? ""
+      let prevFP = fpMap[prevKey] ?? ""
+      let nextFP = fpMap[nextKey] ?? ""
       let fp = "\(prevFP)|\(dayFP)|\(nextFP)"
       let isHistorical = dayKey < todayKey
 
@@ -163,35 +261,82 @@ enum DailyIndex {
         continue
       }
 
-      let dayRange = Period.day.range(dayStart)
-      let history = archive.read(dayRange)
-      skippedTotal += history.skipped
-      for f in history.failures where seenFailures.insert(f).inserted {
-        failures.append(f)
-      }
-      let daySummary = Summary(history.rows, rulesText: rulesText)
-      let entry = DailySummaryEntry(
-        dayKey: dayKey,
-        fingerprint: fp,
-        totals: daySummary.totals,
-        hours: daySummary.hours,
-        apps: daySummary.apps,
-        categories: daySummary.categories,
-        projects: daySummary.projects,
-        appSwitches: daySummary.appSwitches,
-        hourlySwitches: daySummary.hourlySwitches,
-        focusBlocks: daySummary.focusBlocks
-      )
-      merged.merge(entry: entry, dayStart: dayStart)
-      misses += 1
-      if isHistorical && history.skipped == 0 && history.failures.isEmpty {
-        cache.entries[dayKey] = entry
-        dirty = true
-      }
+      missedDays.append(
+        MissedDay(
+          dayKey: dayKey, dayStart: dayStart, fp: fp, isHistorical: isHistorical,
+          prevKey: prevKey, nextKey: nextKey))
+      if !prevFP.isEmpty { neededFileKeys.insert(prevKey) }
+      if !dayFP.isEmpty { neededFileKeys.insert(dayKey) }
+      if !nextFP.isEmpty { neededFileKeys.insert(nextKey) }
     }
 
-    if dirty, let secret {
-      saveCache(cache, to: fileURL, key: secret)
+    var skippedTotal = 0
+    var failures: [String] = []
+    var seenFailures = Set<String>()
+
+    if !missedDays.isEmpty {
+      let missedDayStarts = Set(missedDays.map(\.dayStart))
+      var rowsByDay: [Date: [Activity]] = [:]
+      var fileHadError = Set<String>()
+      let decoder = JSONDecoder()
+      let fm = FileManager.default
+
+      for fileKey in neededFileKeys.sorted() {
+        for ext in ["jsonl", "al2"] {
+          let file = archive.directory.appendingPathComponent("\(fileKey).\(ext)")
+          guard fm.fileExists(atPath: file.path) else { continue }
+          var fileSkipped = 0
+          do {
+            try archive.readFile(
+              file, ext: ext, decoder: decoder,
+              onRow: { row in
+                let ds = cal.startOfDay(for: row.date)
+                if missedDayStarts.contains(ds) {
+                  rowsByDay[ds, default: []].append(row)
+                }
+              },
+              onSkip: { fileSkipped += 1 }
+            )
+            if fileSkipped > 0 {
+              skippedTotal += fileSkipped
+              fileHadError.insert(fileKey)
+            }
+          } catch {
+            fileHadError.insert(fileKey)
+            let msg = "\(file.lastPathComponent) · \(error.localizedDescription)"
+            if seenFailures.insert(msg).inserted {
+              failures.append(msg)
+            }
+          }
+        }
+      }
+
+      for m in missedDays {
+        let dayRows = rowsByDay[m.dayStart] ?? []
+        let daySummary = Summary(dayRows, rulesText: rulesText)
+        let entry = DailySummaryEntry(
+          dayKey: m.dayKey,
+          fingerprint: m.fp,
+          totals: daySummary.totals,
+          hours: daySummary.hours,
+          apps: daySummary.apps,
+          categories: daySummary.categories,
+          projects: daySummary.projects,
+          appSwitches: daySummary.appSwitches,
+          hourlySwitches: daySummary.hourlySwitches,
+          focusBlocks: daySummary.focusBlocks
+        )
+        merged.merge(entry: entry, dayStart: m.dayStart)
+        misses += 1
+        let clean =
+          !fileHadError.contains(m.dayKey)
+          && !fileHadError.contains(m.prevKey)
+          && !fileHadError.contains(m.nextKey)
+        if m.isHistorical && clean {
+          cache.entries[m.dayKey] = entry
+          dirty = true
+        }
+      }
     }
 
     var warningParts: [String] = []

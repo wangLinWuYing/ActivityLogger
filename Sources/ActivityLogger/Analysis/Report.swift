@@ -83,21 +83,41 @@ struct Report {
 
 enum CSV {
   static func field(_ string: String) -> String {
-    let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-    let prefix = trimmed.first.map { "=+-@".contains($0) } == true ? "'" : ""
-    return "\"" + prefix + string.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    var needsFormulaPrefix = false
+    for scalar in string.unicodeScalars {
+      if scalar == " " || scalar == "\t" || scalar == "\n" || scalar == "\r" { continue }
+      needsFormulaPrefix = scalar == "=" || scalar == "+" || scalar == "-" || scalar == "@"
+      break
+    }
+    let hasQuote = string.utf8.contains(34)
+    if !needsFormulaPrefix && !hasQuote {
+      return "\"\(string)\""
+    }
+    let prefix = needsFormulaPrefix ? "'" : ""
+    let escaped = hasQuote ? string.replacingOccurrences(of: "\"", with: "\"\"") : string
+    return "\"\(prefix)\(escaped)\""
   }
 
   static func render(_ rows: [Activity]) -> String {
-    var table = ["时间(UTC),类型,应用(复制来源为推测),按键数,秒数,项目"]
+    var out = String()
+    out.reserveCapacity(64 + rows.count * 72)
+    out.append("\u{feff}时间(UTC),类型,应用(复制来源为推测),按键数,秒数,项目\r\n")
     for row in rows {
-      table.append(
-        [
-          row.date.iso8601MS, row.kind.label, row.app, String(row.keys),
-          String(row.seconds), row.project,
-        ].map(field).joined(separator: ","))
+      out.append("\"")
+      out.append(row.date.iso8601MS)
+      out.append("\",\"")
+      out.append(row.kind.label)
+      out.append("\",")
+      out.append(field(row.app))
+      out.append(",\"")
+      out.append(String(row.keys))
+      out.append("\",\"")
+      out.append(String(row.seconds))
+      out.append("\",")
+      out.append(field(row.project))
+      out.append("\r\n")
     }
-    return "\u{feff}" + table.joined(separator: "\r\n") + "\r\n"
+    return out
   }
 }
 

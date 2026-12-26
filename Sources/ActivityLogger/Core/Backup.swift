@@ -216,9 +216,43 @@ enum BackupManager {
       throw BackupError.invalidFile
     }
 
-    let existing = (try? readAllEvents(from: archive))?.events ?? []
-    var seen = Set(existing.map(eventFingerprint))
-    var imported = 0
+    // 仅解密与待导入事件涉及相同日期的现有日志文件来去重，并用 appendBatch 一次性按日落盘。
+    var targetDayKeys = Set<String>()
+    for event in payload.events {
+      if let d = Date.parse(event.time) {
+        targetDayKeys.insert(d.dayKey)
+      }
+    }
+    var seen = Set<String>()
+    if !targetDayKeys.isEmpty {
+      let fm = FileManager.default
+      let decoder = JSONDecoder()
+      for dk in targetDayKeys {
+        for ext in ["jsonl", "al2"] {
+          let file = archive.directory.appendingPathComponent("\(dk).\(ext)")
+          guard fm.fileExists(atPath: file.path) else { continue }
+          try? archive.readFile(
+            file, ext: ext, decoder: decoder,
+            onRow: { row in
+              let evt = LogEvent(
+                time: row.date.iso8601MS,
+                type: row.kind.rawValue,
+                app: row.app.isEmpty ? nil : row.app,
+                keyCount: row.kind == .typing ? row.keys : nil,
+                seconds: row.kind.isOperation ? nil : row.seconds,
+                project: row.kind == .journal && !row.project.isEmpty ? row.project : nil,
+                note: row.kind == .journal && !row.note.isEmpty ? row.note : nil
+              )
+              seen.insert(eventFingerprint(evt))
+            },
+            onSkip: {}
+          )
+        }
+      }
+    }
+
+    var toImport: [LogEvent] = []
+    toImport.reserveCapacity(payload.events.count)
     var duplicates = 0
     for event in payload.events {
       let fp = eventFingerprint(event)
@@ -227,10 +261,10 @@ enum BackupManager {
         continue
       }
       seen.insert(fp)
-      try archive.append(event)
-      imported += 1
+      toImport.append(event)
     }
-    return ImportResult(imported: imported, skippedDuplicates: duplicates)
+    try archive.appendBatch(toImport)
+    return ImportResult(imported: toImport.count, skippedDuplicates: duplicates)
   }
 
   /// 一次性将旧版明文 .jsonl 中的统计字段安全转存为加密 .al2。
@@ -310,14 +344,17 @@ enum BackupManager {
           skippedLines += 1
         }
       }
+      var toMigrate: [LogEvent] = []
+      toMigrate.reserveCapacity(fileEvents.count)
       for event in fileEvents {
         let fp = eventFingerprint(event)
         if !seen.contains(fp) {
           seen.insert(fp)
-          try archive.append(event)
-          migratedEvents += 1
+          toMigrate.append(event)
         }
       }
+      try archive.appendBatch(toMigrate)
+      migratedEvents += toMigrate.count
       var target = backupDir.appendingPathComponent(url.lastPathComponent)
       if fm.fileExists(atPath: target.path) {
         let stamped = "\(Int(Date().timeIntervalSince1970))-\(url.lastPathComponent)"

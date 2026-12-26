@@ -58,11 +58,37 @@ struct Activity: Identifiable {
       note: kind == .journal ? fields.note ?? "" : "")
   }
 
+  init?(event: LogEvent) {
+    guard let kind = ActivityKind(rawValue: event.type),
+      let date = Date.parse(event.time)
+    else { return nil }
+    let duration = min(86400, max(0, event.seconds ?? 0))
+    self.date = date
+    self.kind = kind
+    self.app = event.app ?? ""
+    self.keys = kind == .typing ? min(10_000_000, max(0, event.keyCount ?? 0)) : 0
+    self.seconds = kind.isOperation ? 0 : duration
+    self.project = kind == .journal ? (event.project ?? "") : ""
+    self.note = kind == .journal ? (event.note ?? "") : ""
+  }
+
+  init(date: Date, kind: ActivityKind, app: String, keys: Int, seconds: Int, project: String, note: String) {
+    self.date = date
+    self.kind = kind
+    self.app = app
+    self.keys = keys
+    self.seconds = seconds
+    self.project = project
+    self.note = note
+  }
+
   func matches(_ query: String) -> Bool {
-    query.isEmpty
-      || [app, kind.label, note, project, date.dayKey].contains {
-        $0.localizedCaseInsensitiveContains(query)
-      }
+    if query.isEmpty { return true }
+    if !app.isEmpty, app.localizedCaseInsensitiveContains(query) { return true }
+    if kind.label.localizedCaseInsensitiveContains(query) { return true }
+    if !project.isEmpty, project.localizedCaseInsensitiveContains(query) { return true }
+    if !note.isEmpty, note.localizedCaseInsensitiveContains(query) { return true }
+    return date.dayKey.localizedCaseInsensitiveContains(query)
   }
 
   var detail: String {
@@ -181,11 +207,12 @@ enum Period: String, CaseIterable {
 
 extension DateInterval {
   var days: [Date] {
+    let cal = Period.calendar
     var day = start
     var list = [Date]()
     while day < end {
       list.append(day)
-      guard let next = Period.calendar.date(byAdding: .day, value: 1, to: day) else { break }
+      guard let next = cal.date(byAdding: .day, value: 1, to: day) else { break }
       day = next
     }
     return list
@@ -202,6 +229,32 @@ struct FocusBlock: Identifiable, Codable, Equatable {
   let start: Date
   let end: Date
   var duration: Int { max(0, Int(end.timeIntervalSince(start).rounded())) }
+}
+
+/// 预编译应用分类匹配器：规则只解析一次，每个应用名 O(1) 缓存命中。
+struct CategoryMatcher {
+  private let rules: [(category: String, keywords: [String])]
+  private var cache: [String: String] = [:]
+
+  init(rulesText: String) {
+    self.rules = Settings.parseCategoryRules(rulesText).map {
+      ($0.category, $0.keywords.map { $0.lowercased() })
+    }
+  }
+
+  mutating func category(for app: String) -> String {
+    if let hit = cache[app] { return hit }
+    let lower = app.lowercased()
+    var matched = "其他"
+    for rule in rules {
+      if rule.keywords.contains(where: { lower.contains($0) }) {
+        matched = rule.category
+        break
+      }
+    }
+    cache[app] = matched
+    return matched
+  }
 }
 
 struct Summary {
@@ -225,8 +278,8 @@ struct Summary {
   }
   var rankedApps: [String] {
     apps.keys.sorted { lhs, rhs in
-      let a = apps[lhs]!
-      let b = apps[rhs]!
+      let a = apps[lhs] ?? Totals()
+      let b = apps[rhs] ?? Totals()
       if a.active != b.active { return a.active > b.active }
       if a.operations != b.operations { return a.operations > b.operations }
       return lhs < rhs
@@ -234,8 +287,8 @@ struct Summary {
   }
   var rankedCategories: [String] {
     categories.keys.sorted { lhs, rhs in
-      let a = categories[lhs]!
-      let b = categories[rhs]!
+      let a = categories[lhs] ?? Totals()
+      let b = categories[rhs] ?? Totals()
       if a.active != b.active { return a.active > b.active }
       if a.operations != b.operations { return a.operations > b.operations }
       return lhs < rhs
@@ -243,17 +296,34 @@ struct Summary {
   }
 
   init(_ rows: [Activity] = [], rulesText: String = Settings.defaultCategoryRules) {
+    guard !rows.isEmpty else { return }
     let calendar = Period.calendar
-    let chronological = rows.sorted { $0.date < $1.date }
+    var matcher = CategoryMatcher(rulesText: rulesText)
+
+    // 检测是否已正序或倒序，避免对 Archive.read 已倒序的数据重复 O(N log N) 排序
+    var isAsc = true
+    var isDesc = true
+    for i in 1..<rows.count {
+      let prev = rows[i - 1].date
+      let curr = rows[i].date
+      if prev > curr { isAsc = false }
+      if prev < curr { isDesc = false }
+      if !isAsc && !isDesc { break }
+    }
+
     var lastApp: String?
     var lastAppDate: Date?
-
-    // 连续同分类、间隔 ≤ 5 分钟、总时长 ≥ 10 分钟视为一段专注块
     var blockCategory: String?
     var blockStart: Date?
     var blockEnd: Date?
 
-    func closeBlock() {
+    // 缓存当前所在日历天窗口，同一天内用 O(1) 算术计算小时，避免每行 2 次 ICU 日历分解
+    var cachedDayStart = Date.distantPast
+    var cachedDayStartTS: TimeInterval = .greatestFiniteMagnitude
+    var cachedNextDayTS: TimeInterval = -.greatestFiniteMagnitude
+    var cachedStandard24h = false
+
+    @inline(__always) func closeBlock() {
       if let cat = blockCategory, let s = blockStart, let e = blockEnd,
         e.timeIntervalSince(s) >= 600
       {
@@ -264,14 +334,38 @@ struct Summary {
       blockEnd = nil
     }
 
-    for row in chronological {
+    @inline(__always) func process(_ row: Activity) {
       totals.add(row)
-      days[calendar.startOfDay(for: row.date), default: Totals()].add(row)
-      let hour = calendar.component(.hour, from: row.date)
+      let ts = row.date.timeIntervalSince1970
+      let dayStart: Date
+      let hour: Int
+      if ts >= cachedDayStartTS && ts < cachedNextDayTS {
+        dayStart = cachedDayStart
+        if cachedStandard24h {
+          hour = min(23, max(0, Int((ts - cachedDayStartTS) / 3600.0)))
+        } else {
+          hour = calendar.component(.hour, from: row.date)
+        }
+      } else {
+        dayStart = calendar.startOfDay(for: row.date)
+        cachedDayStart = dayStart
+        cachedDayStartTS = dayStart.timeIntervalSince1970
+        let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart)
+          ?? dayStart.addingTimeInterval(86_400)
+        cachedNextDayTS = nextDay.timeIntervalSince1970
+        cachedStandard24h = abs((cachedNextDayTS - cachedDayStartTS) - 86_400) < 0.5
+        if cachedStandard24h {
+          hour = min(23, max(0, Int((ts - cachedDayStartTS) / 3600.0)))
+        } else {
+          hour = calendar.component(.hour, from: row.date)
+        }
+      }
+
+      days[dayStart, default: Totals()].add(row)
       hours[hour].add(row)
       if !row.app.isEmpty {
         apps[row.app, default: Totals()].add(row)
-        let cat = Settings.category(for: row.app, rulesText: rulesText)
+        let cat = matcher.category(for: row.app)
         categories[cat, default: Totals()].add(row)
 
         if row.kind.isOperation || row.kind == .active {
@@ -300,6 +394,14 @@ struct Summary {
         closeBlock()
       }
       if !row.project.isEmpty { projects[row.project, default: 0] += row.seconds }
+    }
+
+    if isAsc {
+      for row in rows { process(row) }
+    } else if isDesc {
+      for row in rows.reversed() { process(row) }
+    } else {
+      for row in rows.sorted(by: { $0.date < $1.date }) { process(row) }
     }
     closeBlock()
   }

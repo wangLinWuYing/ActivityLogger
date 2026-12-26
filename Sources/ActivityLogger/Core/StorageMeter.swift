@@ -19,9 +19,10 @@ final class StorageMeter: ObservableObject {
   func start() {
     timer?.invalidate()
     rescan()
-    let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+    let timer = Timer(timeInterval: 300, repeats: true) { [weak self] _ in
       self?.rescan()
     }
+    timer.tolerance = 15.0
     RunLoop.main.add(timer, forMode: .common)
     self.timer = timer
     requestNotificationAuthorization()

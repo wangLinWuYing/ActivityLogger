@@ -7,27 +7,53 @@ final class TextComposer {
   private var start = Date()
   private var last = Date()
   private var keys = 0
-  private var pending: DispatchWorkItem?
+  private var dayEndTS: TimeInterval = 0
+  private var idleTimer: DispatchSourceTimer?
 
   func count(app: String) {
     let now = Date()
-    if app != self.app || last.dayKey != now.dayKey { flush(reason: "boundary") }
+    let nowTS = now.timeIntervalSince1970
+    if nowTS >= dayEndTS {
+      if keys > 0 { flush(reason: "boundary") }
+      updateDayEnd(for: now)
+    } else if app != self.app && keys > 0 {
+      flush(reason: "boundary")
+    }
     if keys == 0 {
       self.app = app
       start = now
     }
     keys += 1
     last = now
-    pending?.cancel()
-    let job = DispatchWorkItem { [weak self] in self?.flush(reason: "idle") }
-    pending = job
+    scheduleIdleFlush()
+  }
+
+  private func updateDayEnd(for date: Date) {
+    let cal = Period.calendar
+    let nextDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: date))
+      ?? date.addingTimeInterval(86_400)
+    dayEndTS = nextDay.timeIntervalSince1970
+  }
+
+  private func scheduleIdleFlush() {
     let interval = min(60, max(0.5, Settings.shared.idleFlushSeconds))
-    DispatchQueue.main.asyncAfter(deadline: .now() + interval, execute: job)
+    let timer: DispatchSourceTimer
+    if let existing = idleTimer {
+      timer = existing
+    } else {
+      let created = DispatchSource.makeTimerSource(queue: .main)
+      created.setEventHandler { [weak self] in
+        self?.flush(reason: "idle")
+      }
+      created.resume()
+      idleTimer = created
+      timer = created
+    }
+    timer.schedule(deadline: .now() + interval, repeating: .never, leeway: .milliseconds(50))
   }
 
   func flush(reason: String) {
-    pending?.cancel()
-    pending = nil
+    idleTimer?.schedule(deadline: .distantFuture, repeating: .never)
     guard let app, keys > 0 else { return }
     Recorder.record(
       LogEvent(

@@ -16,6 +16,7 @@ struct Overview: View {
   @State private var polishingBrief = false
   @State private var polishTask: Task<Void, Never>?
   @State private var copiedBrief = false
+  @State private var hoveredDay: Date?
 
   private static let pineJade = Color(red: 0.118, green: 0.549, blue: 0.463)
   private static let pineJadeDeep = Color(red: 0.082, green: 0.420, blue: 0.353)
@@ -326,49 +327,81 @@ struct Overview: View {
 
   private var yearHeatmap: some View {
     let cal = Period.calendar
+    let now = Date()
     let high = max(1, summary.days.values.map(\.operations).max() ?? 0)
     let firstWeekdayOffset = (cal.component(.weekday, from: report.period.start) + 5) % 7
     let padded: [Date?] = Array(repeating: nil, count: firstWeekdayOffset) + days.map { Optional($0) }
     let weekCount = (padded.count + 6) / 7
-    return ScrollView(.horizontal, showsIndicators: true) {
-      HStack(alignment: .top, spacing: 3) {
-        VStack(spacing: 3) {
-          ForEach(Array(["一", "", "三", "", "五", "", "日"].enumerated()), id: \.offset) { _, label in
-            Text(label)
-              .font(.system(size: 9))
-              .foregroundStyle(.secondary)
-              .frame(width: 12, height: 11)
+    let cell: CGFloat = 11
+    let gap: CGFloat = 3
+    let step = cell + gap
+    let canvasWidth = max(1, CGFloat(weekCount) * step - gap)
+    let canvasHeight = CGFloat(7) * step - gap
+
+    func dayAt(_ loc: CGPoint) -> Date? {
+      let col = Int(loc.x / step)
+      let row = Int(loc.y / step)
+      guard col >= 0 && col < weekCount && row >= 0 && row < 7 else { return nil }
+      let idx = col * 7 + row
+      guard idx < padded.count, let day = padded[idx], day <= now else { return nil }
+      return day
+    }
+
+    return VStack(alignment: .leading, spacing: 6) {
+      ScrollView(.horizontal, showsIndicators: true) {
+        HStack(alignment: .top, spacing: 4) {
+          VStack(spacing: gap) {
+            ForEach(Array(["一", "", "三", "", "五", "", "日"].enumerated()), id: \.offset) { _, label in
+              Text(label)
+                .font(.system(size: 9))
+                .foregroundStyle(.secondary)
+                .frame(width: 12, height: cell)
+            }
           }
-        }
-        ForEach(0..<weekCount, id: \.self) { weekIndex in
-          VStack(spacing: 3) {
-            ForEach(0..<7, id: \.self) { row in
-              let idx = weekIndex * 7 + row
-              if idx < padded.count, let day = padded[idx] {
+          Canvas { ctx, _ in
+            for weekIndex in 0..<weekCount {
+              for row in 0..<7 {
+                let idx = weekIndex * 7 + row
+                guard idx < padded.count, let day = padded[idx] else { continue }
                 let count = summary.days[day]?.operations ?? 0
                 let weight = Double(count) / Double(high)
-                Button {
-                  selectDay(day)
-                } label: {
-                  RoundedRectangle(cornerRadius: 2.5)
-                    .fill(
-                      count == 0
-                        ? Color.secondary.opacity(0.11)
-                        : Self.pineJade.opacity(0.22 + weight * 0.78)
-                    )
-                    .frame(width: 11, height: 11)
+                let rect = CGRect(
+                  x: CGFloat(weekIndex) * step,
+                  y: CGFloat(row) * step,
+                  width: cell,
+                  height: cell)
+                let path = Path(roundedRect: rect, cornerRadius: 2.5)
+                let fill: Color =
+                  count == 0
+                  ? Color.secondary.opacity(0.11)
+                  : Self.pineJade.opacity(0.22 + weight * 0.78)
+                ctx.fill(path, with: .color(fill))
+                if hoveredDay == day {
+                  ctx.stroke(path, with: .color(.primary.opacity(0.6)), lineWidth: 1)
                 }
-                .buttonStyle(.plain)
-                .disabled(day > Date())
-                .help("\(day.dayKey) · \(count) 次操作")
-              } else {
-                Color.clear.frame(width: 11, height: 11)
               }
             }
           }
+          .frame(width: canvasWidth, height: canvasHeight)
+          .contentShape(Rectangle())
+          .onContinuousHover { phase in
+            switch phase {
+            case .active(let loc): hoveredDay = dayAt(loc)
+            case .ended: hoveredDay = nil
+            }
+          }
+          .onTapGesture { loc in
+            if let day = dayAt(loc) { selectDay(day) }
+          }
         }
+        .padding(.vertical, 4)
       }
-      .padding(.vertical, 4)
+      if let day = hoveredDay {
+        let count = summary.days[day]?.operations ?? 0
+        Text("\(day.dayKey) · \(count) 次操作（点击查看时间轴）")
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+      }
     }
   }
 

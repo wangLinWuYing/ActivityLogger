@@ -620,4 +620,82 @@ extension ActivityTests {
     }
     try png.write(to: URL(fileURLWithPath: outPath), options: .atomic)
   }
+
+  func testPerformanceBenchmarks() throws {
+    guard ProcessInfo.processInfo.environment["PERF_BENCH"] == "1" else {
+      throw XCTSkip("设置 PERF_BENCH=1 运行性能基准测试")
+    }
+    let apps = ["Xcode", "Safari", "WeChat", "MarkWrite", "Figma", "Terminal", "Slack", "Notes"]
+    let base = Date(timeIntervalSince1970: 1_798_000_000)
+
+    // 1. Date.parse 50,000 timestamps
+    let isoStrings = (0..<50_000).map { i in
+      base.addingTimeInterval(Double(i)).iso8601MS
+    }
+    let t0 = CFAbsoluteTimeGetCurrent()
+    var parsedCount = 0
+    for s in isoStrings {
+      if Date.parse(s) != nil { parsedCount += 1 }
+    }
+    let parseMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000
+    XCTAssertEqual(parsedCount, 50_000)
+
+    // 2. Summary.init on 20,000 rows (descending, as returned by Archive.read)
+    var rows: [Activity] = []
+    rows.reserveCapacity(20_000)
+    for i in (0..<20_000).reversed() {
+      rows.append(
+        Activity(
+          date: base.addingTimeInterval(Double(i * 15)),
+          kind: i % 5 == 0 ? .active : (i % 3 == 0 ? .typing : .copy),
+          app: apps[i % apps.count],
+          keys: i % 3 == 0 ? 40 : 0,
+          seconds: i % 5 == 0 ? 15 : 0,
+          project: "",
+          note: ""
+        )
+      )
+    }
+    let t1 = CFAbsoluteTimeGetCurrent()
+    let summary = Summary(rows, rulesText: Settings.defaultCategoryRules)
+    let summaryMs = (CFAbsoluteTimeGetCurrent() - t1) * 1000
+    XCTAssertGreaterThan(summary.totals.operations, 0)
+
+    // 3. CSV.render on 20,000 rows
+    let t2 = CFAbsoluteTimeGetCurrent()
+    let csv = CSV.render(rows)
+    let csvMs = (CFAbsoluteTimeGetCurrent() - t2) * 1000
+    XCTAssertGreaterThan(csv.count, 100_000)
+
+    // 4. BackupManager.importBackup on 1,500 events
+    let tmpSrc = FileManager.default.temporaryDirectory.appendingPathComponent("al-bench-src-\(UUID().uuidString)")
+    let tmpDst = FileManager.default.temporaryDirectory.appendingPathComponent("al-bench-dst-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmpSrc, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: tmpDst, withIntermediateDirectories: true)
+    defer {
+      try? FileManager.default.removeItem(at: tmpSrc)
+      try? FileManager.default.removeItem(at: tmpDst)
+    }
+    let key = SymmetricKey(size: .bits256)
+    let srcArchive = Archive(directory: tmpSrc, key: { _ in key })
+    let dstArchive = Archive(directory: tmpDst, key: { _ in key })
+    for i in 0..<1_500 {
+      try srcArchive.append(
+        LogEvent(
+          time: base.addingTimeInterval(Double(i * 30)).iso8601MS,
+          type: "copy",
+          app: apps[i % apps.count]
+        )
+      )
+    }
+    let bakURL = tmpSrc.appendingPathComponent("bench.albak")
+    _ = try BackupManager.exportBackup(from: srcArchive, to: bakURL, password: "bench-password")
+    let t3 = CFAbsoluteTimeGetCurrent()
+    let imported = try BackupManager.importBackup(from: bakURL, into: dstArchive, password: "bench-password")
+    let importMs = (CFAbsoluteTimeGetCurrent() - t3) * 1000
+    XCTAssertEqual(imported.imported, 1_500)
+
+    print(String(format: "PERF_AL | parse50k=%.2fms | summary20k=%.2fms | csv20k=%.2fms | import1500=%.2fms",
+                 parseMs, summaryMs, csvMs, importMs))
+  }
 }

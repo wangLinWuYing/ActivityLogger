@@ -20,15 +20,11 @@ private struct Snapshot {
   let report: Report
   let warning: String?
 
-  init(history: History, period: DateInterval, previous: DateInterval, rulesText: String) {
-    rows = history.rows.filter { $0.date >= period.start && $0.date < period.end }
-    rowsLoaded = true
-    let earlier = history.rows.filter { $0.date >= previous.start && $0.date < period.start }
-    report = Report(
-      summary: Summary(rows, rulesText: rulesText),
-      previous: Summary(earlier, rulesText: rulesText),
-      period: period, priorPeriod: previous)
-    warning = history.warning
+  init(rows: [Activity], report: Report, warning: String?) {
+    self.rows = rows
+    self.rowsLoaded = true
+    self.report = report
+    self.warning = warning
   }
 
   init(report: Report, warning: String?) {
@@ -39,10 +35,27 @@ private struct Snapshot {
   }
 }
 
+/// 独立观察 StorageMeter，避免每次后台写日志字节变化触发整个 Dashboard 重绘。
+private struct BackupReminderBadge: View {
+  @EnvironmentObject var settings: Settings
+  @EnvironmentObject var storage: StorageMeter
+  let openSettings: () -> Void
+
+  var body: some View {
+    if Settings.needsBackupReminder(
+      lastBackup: settings.lastBackupDate, hasLogs: storage.totalBytes > 0)
+    {
+      Button(action: openSettings) {
+        Label("建议导出加密备份", systemImage: "externaldrive.badge.exclamationmark")
+          .font(.caption)
+          .foregroundStyle(.orange)
+      }
+    }
+  }
+}
+
 struct Dashboard: View {
   @EnvironmentObject var settings: Settings
-  @EnvironmentObject var stats: StatsStore
-  @EnvironmentObject var storage: StorageMeter
   @Environment(\.openSettings) private var openSettings
   @State private var tab: SectionName = .overview
   @State private var period = Period.week
@@ -55,6 +68,8 @@ struct Dashboard: View {
   @State private var kind: ActivityKind?
   @State private var categoryFilter: String?
   @State private var weeklyBrief: WeeklyBrief?
+  @State private var cachedBriefKey = ""
+  @State private var rulesRefreshTask: Task<Void, Never>?
 
   private var range: DateInterval { period.range(date) }
 
@@ -84,17 +99,7 @@ struct Dashboard: View {
             Label("设置", systemImage: "gearshape")
           }
           Divider()
-          if Settings.needsBackupReminder(
-            lastBackup: settings.lastBackupDate, hasLogs: storage.totalBytes > 0)
-          {
-            Button {
-              openSettings()
-            } label: {
-              Label("建议导出加密备份", systemImage: "externaldrive.badge.exclamationmark")
-                .font(.caption)
-                .foregroundStyle(.orange)
-            }
-          }
+          BackupReminderBadge { openSettings() }
           Label(
             settings.isPaused ? "统计已暂停" : "本地加密保存",
             systemImage: settings.isPaused ? "pause.circle" : "lock.shield"
@@ -204,10 +209,24 @@ struct Dashboard: View {
         refresh()
       }
     }
-    .onChange(of: settings.logDirectory) { _, _ in refresh() }
-    .onChange(of: settings.categoryRulesText) { _, _ in refresh() }
+    .onChange(of: settings.logDirectory) { _, _ in
+      cachedBriefKey = ""
+      refresh()
+    }
+    .onChange(of: settings.categoryRulesText) { _, _ in
+      cachedBriefKey = ""
+      rulesRefreshTask?.cancel()
+      rulesRefreshTask = Task {
+        try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
+        refresh()
+      }
+    }
+    .onDisappear {
+      rulesRefreshTask?.cancel()
+    }
     .sheet(isPresented: $adding) {
-      JournalEditor(date: min(Date(), date), recentProjects: stats.recentProjects) { day in
+      JournalEditor(date: min(Date(), date), recentProjects: StatsStore.shared.recentProjects) { day in
         date = day
         tab = .history
         query = ""
@@ -249,9 +268,10 @@ struct Dashboard: View {
         data = Snapshot(report: report, warning: warning)
       }
     } else {
-      LogWriter.shared.read(DateInterval(start: previous.start, end: current.end)) { history in
+      LogWriter.shared.readAndBuildReport(current: current, previous: previous, rulesText: rules) {
+        rows, report, warning in
         guard request == token else { return }
-        data = Snapshot(history: history, period: current, previous: previous, rulesText: rules)
+        data = Snapshot(rows: rows, report: report, warning: warning)
       }
     }
     refreshWeeklyBrief(rules: rules, token: token)
@@ -264,9 +284,13 @@ struct Dashboard: View {
       return
     }
     let dir = settings.logDirectory
-    LogWriter.shared.read(DateInterval(start: spec.prior.start, end: spec.current.end)) { history in
+    let briefKey = "\(spec.weekKey)|\(dir)|\(rules)"
+    if cachedBriefKey == briefKey && weeklyBrief != nil {
+      return
+    }
+    LogWriter.shared.loadWeeklyBrief(spec: spec, rulesText: rules) { brief in
       guard request == token, settings.logDirectory == dir else { return }
-      let brief = WeeklyBrief.build(rows: history.rows, rulesText: rules)
+      cachedBriefKey = briefKey
       weeklyBrief = brief.hasData ? brief : nil
     }
   }
@@ -281,16 +305,29 @@ private struct Timeline: View {
   @Binding var categoryFilter: String?
   @Binding var error: String?
 
-  var body: some View {
-    let filtered = rows.filter { row in
-      guard kind == nil || row.kind == kind else { return false }
+  private static let rowDateFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "zh_CN")
+    f.dateFormat = "M月d日 HH:mm:ss"
+    return f
+  }()
+
+  private func filterRows() -> [Activity] {
+    var matcher = categoryFilter != nil ? CategoryMatcher(rulesText: rulesText) : nil
+    let hasQuery = !query.isEmpty
+    return rows.filter { row in
+      if let kind, row.kind != kind { return false }
       if let categoryFilter {
-        guard !row.app.isEmpty,
-          Settings.category(for: row.app, rulesText: rulesText) == categoryFilter
-        else { return false }
+        guard !row.app.isEmpty, matcher?.category(for: row.app) == categoryFilter else {
+          return false
+        }
       }
-      return row.matches(query)
+      return !hasQuery || row.matches(query)
     }
+  }
+
+  var body: some View {
+    let filtered = filterRows()
     VStack(spacing: 12) {
       HStack {
         TextField("搜索应用、项目、备注或日期", text: $query)
@@ -317,8 +354,8 @@ private struct Timeline: View {
       }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18)
       List(filtered) { row in
         HStack(spacing: 12) {
-          Text(row.date.formatted(.dateTime.month().day().hour().minute().second()))
-            .monospacedDigit().foregroundStyle(.secondary).frame(width: 156, alignment: .leading)
+          Text(Self.rowDateFormatter.string(from: row.date))
+            .monospacedDigit().foregroundStyle(.secondary).frame(width: 140, alignment: .leading)
           Label(row.kind.label, systemImage: row.kind.icon).frame(width: 100, alignment: .leading)
           Text(row.project.isEmpty ? row.app : row.project).fontWeight(.medium)
           Spacer()
@@ -339,8 +376,15 @@ private struct Timeline: View {
     panel.nameFieldStringValue = "活动统计-\(range.start.dayKey).csv"
     panel.message = "导出筛选出的 \(filtered.count) 条明文记录，含应用和项目名，不含备注正文。"
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    do { try CSV.render(filtered).write(to: url, atomically: true, encoding: .utf8) } catch {
-      self.error = error.localizedDescription
+    let snapshot = filtered
+    DispatchQueue.global(qos: .userInitiated).async {
+      do {
+        try CSV.render(snapshot).write(to: url, atomically: true, encoding: .utf8)
+      } catch {
+        DispatchQueue.main.async {
+          self.error = error.localizedDescription
+        }
+      }
     }
   }
 }

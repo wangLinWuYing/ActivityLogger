@@ -2,29 +2,38 @@ import Foundation
 
 final class StatsStore: ObservableObject {
   static let shared = StatsStore()
+  private static let recentProjectsKey = "activitylogger.recentProjects.v1"
+
   @Published private(set) var today = Totals()
-  @Published private(set) var recentProjects: [String] = []
+  @Published private(set) var recentProjects: [String] =
+    UserDefaults.standard.stringArray(forKey: recentProjectsKey) ?? []
   @Published private(set) var warning: String?
   @Published private(set) var lastError: String?
   private var day = ""
   private var path = ""
   private var lastSnapshotWrite = Date.distantPast
+  private var recentProjectsLoaded = false
 
   func restore(force: Bool = false) {
     let now = Date()
     let directory = Settings.shared.logDirectory
-    guard force || day != now.dayKey || path != directory else { return }
-    day = now.dayKey
+    let todayKey = now.dayKey
+    guard force || day != todayKey || path != directory else { return }
+    let pathChanged = path != directory
+    day = todayKey
     path = directory
     if !force { today = Totals() }
-    LogWriter.shared.read(Period.day.range(now), forMenu: true) { snapshot in
-      guard self.day == now.dayKey, self.path == directory else { return }
-      self.today = Summary(snapshot.rows).totals
-      self.warning = snapshot.warning
+    LogWriter.shared.readTodayTotals(for: now) { totals, warning in
+      guard self.day == todayKey, self.path == directory else { return }
+      self.today = totals
+      self.warning = warning
     }
-    refreshRecentProjects(now: now, directory: directory)
+    if !recentProjectsLoaded || pathChanged || recentProjects.isEmpty {
+      recentProjectsLoaded = true
+      refreshRecentProjects(now: now, directory: directory)
+    }
     if Settings.shared.exportWidgetSnapshot {
-      refreshWidgetSnapshot(now: now, force: true)
+      refreshWidgetSnapshot(now: now, force: force || pathChanged)
     }
   }
 
@@ -36,11 +45,8 @@ final class StatsStore: ObservableObject {
     if !force && now.timeIntervalSince(lastSnapshotWrite) < 30 { return }
     lastSnapshotWrite = now
     let rules = Settings.shared.categoryRulesText
-    let interval = Period.last7Days.range(now)
-    LogWriter.shared.read(interval) { history in
+    LogWriter.shared.buildWidgetSnapshot(now: now, rulesText: rules) { snapshot in
       guard Settings.shared.exportWidgetSnapshot else { return }
-      let summary = Summary(history.rows, rulesText: rules)
-      let snapshot = WidgetSnapshot.build(from: summary, now: now)
       Self.snapshotWriteQueue.async {
         try? WidgetSnapshot.write(snapshot)
       }
@@ -51,7 +57,9 @@ final class StatsStore: ObservableObject {
     let interval = Period.last30Days.range(now)
     LogWriter.shared.read(interval) { history in
       guard self.path == directory else { return }
-      self.recentProjects = Self.extractRecentProjects(from: history.rows)
+      let extracted = Self.extractRecentProjects(from: history.rows)
+      self.recentProjects = extracted
+      UserDefaults.standard.set(extracted, forKey: Self.recentProjectsKey)
     }
   }
 
@@ -77,12 +85,13 @@ final class StatsStore: ObservableObject {
       recentProjects.removeAll { $0 == name }
       recentProjects.insert(name, at: 0)
       if recentProjects.count > 8 { recentProjects = Array(recentProjects.prefix(8)) }
+      UserDefaults.standard.set(recentProjects, forKey: Self.recentProjectsKey)
     }
     if day != Date().dayKey || path != Settings.shared.logDirectory {
       restore()
       return
     }
-    guard let row = try? Activity.decode(JSONEncoder().encode(event)), row.date.dayKey == day else {
+    guard let row = Activity(event: event), row.date.dayKey == day else {
       return
     }
     today.add(row)

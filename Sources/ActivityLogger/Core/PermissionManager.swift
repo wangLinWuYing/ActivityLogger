@@ -11,6 +11,7 @@ final class PermissionManager: ObservableObject {
   @Published var inputMonitoringGranted = false
 
   private var pollTimer: Timer?
+  private var currentPollInterval: TimeInterval = 0
 
   private init() {}
 
@@ -29,15 +30,26 @@ final class PermissionManager: ObservableObject {
     } else {
       EventMonitor.shared.stop()
     }
+    if pollTimer != nil {
+      adjustPollingCadence(allGranted: ax && im)
+    }
   }
 
-  /// 权限在系统设置里授予后，轮询自动感知，无需重启 App
+  /// 权限在系统设置里授予后，轮询自动感知；两项均授权后降频至 30 秒减少空闲唤醒。
   func startPolling() {
     refresh()
+    adjustPollingCadence(allGranted: accessibilityGranted && inputMonitoringGranted)
+  }
+
+  private func adjustPollingCadence(allGranted: Bool) {
+    let desired: TimeInterval = allGranted ? 30.0 : 2.0
+    guard desired != currentPollInterval || pollTimer == nil else { return }
+    currentPollInterval = desired
     pollTimer?.invalidate()
-    let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+    let timer = Timer(timeInterval: desired, repeats: true) { [weak self] _ in
       self?.refresh()
     }
+    timer.tolerance = allGranted ? 5.0 : 0.3
     RunLoop.main.add(timer, forMode: .common)
     pollTimer = timer
   }

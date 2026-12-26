@@ -82,9 +82,11 @@ final class Settings: ObservableObject {
     didSet {
       defaults.set(ignoredAppsText, forKey: Keys.ignoredAppsText)
       cachedIgnoredKeywords = Self.parseIgnoredKeywords(ignoredAppsText)
+      ignoredAppCache.removeAll(keepingCapacity: true)
     }
   }
   private var cachedIgnoredKeywords: [String] = []
+  private var ignoredAppCache: [String: Bool] = [:]
   /// 应用分类规则：每行格式为 `分类名: 关键词1, 关键词2`
   @Published var categoryRulesText: String {
     didSet { defaults.set(categoryRulesText, forKey: Keys.categoryRulesText) }
@@ -197,7 +199,9 @@ final class Settings: ObservableObject {
     self.recordDuration = d.bool(forKey: Keys.recordDuration)
     self.recordTyping = d.bool(forKey: Keys.recordTyping)
     self.idleFlushSeconds = d.double(forKey: Keys.idleFlushSeconds)
-    self.ignoredAppsText = d.string(forKey: Keys.ignoredAppsText) ?? ""
+    let initialIgnored = d.string(forKey: Keys.ignoredAppsText) ?? ""
+    self.ignoredAppsText = initialIgnored
+    self.cachedIgnoredKeywords = Self.parseIgnoredKeywords(initialIgnored)
     self.categoryRulesText =
       d.string(forKey: Keys.categoryRulesText) ?? Self.defaultCategoryRules
     self.lastBackupTimestamp = d.double(forKey: Keys.lastBackupTimestamp)
@@ -240,13 +244,8 @@ final class Settings: ObservableObject {
   static func category(for app: String, rulesText: String = Settings.shared.categoryRulesText)
     -> String
   {
-    let lower = app.lowercased()
-    for rule in parseCategoryRules(rulesText) {
-      if rule.keywords.contains(where: { lower.contains($0.lowercased()) }) {
-        return rule.category
-      }
-    }
-    return "其他"
+    var matcher = CategoryMatcher(rulesText: rulesText)
+    return matcher.category(for: app)
   }
 
   static func defaultLogDirectory() -> String {
@@ -263,15 +262,17 @@ final class Settings: ObservableObject {
       .filter { !$0.isEmpty }
   }
 
-  /// 判断某 App 是否命中忽略名单
+  /// 判断某 App 是否命中忽略名单（O(1) 内存命中缓存）
   func isIgnored(_ app: String?) -> Bool {
     guard let app, !app.isEmpty else { return false }
     if app == "ActivityLogger" { return true }
+    if let hit = ignoredAppCache[app] { return hit }
     let lower = app.lowercased()
-    let keywords = cachedIgnoredKeywords.isEmpty && !ignoredAppsText.isEmpty
-      ? Self.parseIgnoredKeywords(ignoredAppsText)
-      : cachedIgnoredKeywords
-    return keywords.contains { lower.contains($0) }
+    let matched = cachedIgnoredKeywords.contains { lower.contains($0) }
+    if ignoredAppCache.count < 512 {
+      ignoredAppCache[app] = matched
+    }
+    return matched
   }
 
   func applyAppearance() {
