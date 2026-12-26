@@ -423,7 +423,7 @@ private struct ActivitySuiteStripView: View {
             NSWorkspace.shared.openApplication(
               at: url, configuration: NSWorkspace.OpenConfiguration())
           } else if !installed,
-            let portal = URL(string: "https://wanglinwuying.github.io/LocalSuite/")
+            let portal = URL(string: "https://wanglinwuying.github.io/SuSuite/")
           {
             NSWorkspace.shared.open(portal)
           }

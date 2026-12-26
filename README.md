@@ -131,7 +131,7 @@ ActivityLogger/
 
 ## 素序 · SuSuite 原生效率生态
 
-本应用是零依赖、纯本地 macOS 效率四件套 [素序 · SuSuite](https://wanglinwuying.github.io/LocalSuite/)（[总览仓库](https://github.com/wangLinWuYing/LocalSuite)）的一部分，四款工具可完全独立使用，安装在一起可自动联动与同步浅色/深色外观（支持 `activitylogger://dashboard`、`activitylogger://log` 与 CalendarTodo 专注 / MarkWrite 写作里程碑自动记账）：
+本应用是零依赖、纯本地 macOS 效率四件套 [素序 · SuSuite](https://wanglinwuying.github.io/SuSuite/)（[总览仓库](https://github.com/wangLinWuYing/SuSuite)）的一部分，四款工具可完全独立使用，安装在一起可自动联动与同步浅色/深色外观（支持 `activitylogger://dashboard`、`activitylogger://log` 与 CalendarTodo 专注 / MarkWrite 写作里程碑自动记账）：
 
 | 应用 | 定位 | 联动能力 |
 | --- | --- | --- |
