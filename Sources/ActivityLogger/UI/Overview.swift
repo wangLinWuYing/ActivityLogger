@@ -16,6 +16,11 @@ struct Overview: View {
   @State private var polishingBrief = false
   @State private var copiedBrief = false
 
+  private static let pineJade = Color(red: 0.118, green: 0.549, blue: 0.463)
+  private static let pineJadeDeep = Color(red: 0.082, green: 0.420, blue: 0.353)
+  private static let amberIdle = Color(red: 0.875, green: 0.420, blue: 0.153)
+  private static let inkSlate = Color(red: 0.36, green: 0.42, blue: 0.46)
+
   private var isDay: Bool { period == .day }
   private var summary: Summary { report.summary }
   private var totals: Totals { summary.totals }
@@ -30,17 +35,17 @@ struct Overview: View {
         HStack(spacing: 12) {
           metric(
             "操作总量", "\(totals.operations)", "上期 \(report.previous.totals.operations) 次",
-            "chart.bar.fill", .indigo)
-          metric("输入段数", "\(totals.sessions)", "共 \(totals.keys) 键", "keyboard", .blue)
-          metric("剪贴板变化", "\(totals.copies)", "双击 \(totals.clicks) 次", "doc.on.doc", .teal)
+            "chart.bar.fill", Self.pineJade)
+          metric("输入段数", "\(totals.sessions)", "共 \(totals.keys) 键", "keyboard", Self.inkSlate)
+          metric("剪贴板变化", "\(totals.copies)", "双击 \(totals.clicks) 次", "doc.on.doc", Self.inkSlate)
           metric(
             "活跃估算", totals.sampled ? durationText(totals.active) : "—",
-            totals.sampled ? "空闲 \(durationText(totals.idle))" : "暂无时长采样", "timer", .orange)
+            totals.sampled ? "空闲 \(durationText(totals.idle))" : "暂无时长采样", "timer", Self.amberIdle)
           metric(
             "专注块 / 切换", "\(summary.focusBlocks.count) 段",
             "切换 \(summary.appSwitches) 次"
               + (summary.focusSeconds > 0 ? " · \(durationText(summary.focusSeconds))" : ""),
-            "bolt.horizontal", .green)
+            "bolt.horizontal", Self.pineJade)
         }
         if !settings.recordDuration {
           Toggle("估算前台应用时长", isOn: $settings.recordDuration)
@@ -67,7 +72,7 @@ struct Overview: View {
                   x: .value("日期", day, unit: .day),
                   y: .value("操作", summary.days[day]?.operations ?? 0)
                 )
-                .foregroundStyle(.indigo.gradient).cornerRadius(4)
+                .foregroundStyle(Self.pineJade.gradient).cornerRadius(4)
               }.chartYScale(domain: 0...max(1, summary.days.values.map(\.operations).max() ?? 1))
                 .frame(height: 135)
             }
@@ -75,7 +80,7 @@ struct Overview: View {
           panel("小时分布", hint: summary.peak.map { "操作峰值  \($0)–\($0 + 1) 时" } ?? "无操作") {
             Chart(0..<24, id: \.self) { h in
               BarMark(x: .value("小时", h), y: .value("操作", summary.hours[h].operations))
-                .foregroundStyle(h == summary.peak ? Color.indigo : Color.teal.opacity(0.8))
+                .foregroundStyle(h == summary.peak ? Self.pineJadeDeep : Self.pineJade.opacity(0.68))
                 .cornerRadius(3)
             }.chartXScale(domain: -0.5...23.5)
               .chartXAxis { AxisMarks(values: [0, 3, 6, 9, 12, 15, 18, 21]) }
@@ -93,7 +98,7 @@ struct Overview: View {
                   x: .value("小时", hour), y: .value("分钟", Double(summary.hours[hour].idle) / 60)
                 )
                 .foregroundStyle(by: .value("类型", "空闲"))
-              }.chartForegroundStyleScale(["活跃": Color.teal, "空闲": Color.orange])
+              }.chartForegroundStyleScale(["活跃": Self.pineJade, "空闲": Self.amberIdle.opacity(0.75)])
                 .chartXScale(domain: -0.5...23.5)
                 .chartXAxis { AxisMarks(values: [0, 3, 6, 9, 12, 15, 18, 21]) }
                 .frame(height: 148)
@@ -112,13 +117,13 @@ struct Overview: View {
                     selectDay(block.start)
                   } label: {
                     HStack(spacing: 10) {
-                      Image(systemName: "scope").foregroundStyle(.green)
+                      Image(systemName: "scope").foregroundStyle(Self.pineJade)
                       Text(formatFocusRange(block))
                         .font(.callout.monospacedDigit())
                       Text(block.category)
                         .font(.caption.weight(.medium))
                         .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Color.indigo.opacity(0.12), in: Capsule())
+                        .background(Self.pineJade.opacity(0.12), in: Capsule())
                       Spacer()
                       Text(durationText(block.duration))
                         .foregroundStyle(.secondary).monospacedDigit()
@@ -164,7 +169,7 @@ struct Overview: View {
                       if totals.sampled && row.active > 0 { Text(durationText(row.active)) }
                       Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                     }
-                    ProgressView(value: fraction).tint(.indigo)
+                    ProgressView(value: fraction).tint(Self.pineJade)
                   }
                   .contentShape(Rectangle())
                 }
@@ -197,7 +202,7 @@ struct Overview: View {
                     if totals.sampled { Text(durationText(row.active)) }
                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                   }
-                  ProgressView(value: fraction).tint(.teal)
+                  ProgressView(value: fraction).tint(Self.pineJade)
                 }
                 .contentShape(Rectangle())
               }
@@ -225,7 +230,7 @@ struct Overview: View {
       HStack {
         Label("上周节奏回顾（\(brief.period.title)）", systemImage: "calendar.badge.checkmark")
           .font(.headline)
-          .foregroundStyle(.indigo)
+          .foregroundStyle(Self.pineJade)
         Spacer()
         Button(copiedBrief ? "已复制" : "复制 Markdown") {
           NSPasteboard.general.clearContents()
@@ -267,13 +272,13 @@ struct Overview: View {
           .font(.callout)
           .padding(10)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .background(Color.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+          .background(Self.pineJade.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
       }
     }
     .padding(14)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color.indigo.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
-    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.indigo.opacity(0.22)))
+    .background(Self.pineJade.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Self.pineJade.opacity(0.22)))
   }
 
   private func formatFocusRange(_ block: FocusBlock) -> String {
@@ -292,7 +297,7 @@ struct Overview: View {
       Text("少").font(.caption2).foregroundStyle(.secondary)
       ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { w in
         RoundedRectangle(cornerRadius: 2)
-          .fill(w == 0 ? Color.secondary.opacity(0.12) : Color.indigo.opacity(0.2 + w * 0.8))
+          .fill(w == 0 ? Color.secondary.opacity(0.12) : Self.pineJade.opacity(0.22 + w * 0.78))
           .frame(width: 10, height: 10)
       }
       Text("多").font(.caption2).foregroundStyle(.secondary)
@@ -329,7 +334,7 @@ struct Overview: View {
                     .fill(
                       count == 0
                         ? Color.secondary.opacity(0.11)
-                        : Color.indigo.opacity(0.22 + weight * 0.78)
+                        : Self.pineJade.opacity(0.22 + weight * 0.78)
                     )
                     .frame(width: 11, height: 11)
                 }
@@ -368,7 +373,7 @@ struct Overview: View {
             .frame(maxWidth: .infinity, minHeight: 26)
             .foregroundStyle(weight > 0.55 ? Color.white : Color.primary)
             .background(
-              count == 0 ? Color.secondary.opacity(0.09) : Color.indigo.opacity(0.2 + weight * 0.8),
+              count == 0 ? Color.secondary.opacity(0.09) : Self.pineJade.opacity(0.22 + weight * 0.78),
               in: RoundedRectangle(cornerRadius: 5))
         }.buttonStyle(.plain).disabled(day > Date())
           .help("\(day.dayKey) · \(count) 次操作")
@@ -384,7 +389,9 @@ struct Overview: View {
       Text(value).font(.title2.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.55)
       Text(caption).font(.caption).foregroundStyle(.secondary)
     }.frame(maxWidth: .infinity, alignment: .leading)
-      .padding(14).background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+      .padding(14)
+      .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.13)))
   }
 
   private func panel<Content: View>(

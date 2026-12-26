@@ -30,6 +30,7 @@ struct WidgetSnapshot: Codable, Equatable {
   let appSwitches: Int
   let topCategories: [CategoryStat]
   let last7Days: [DayPoint]
+  let hourlyActiveMinutes: [Int]?
 
   static var defaultURL: URL {
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -48,6 +49,9 @@ struct WidgetSnapshot: Codable, Equatable {
       let t = summary7d.categories[name]!
       return CategoryStat(name: name, operations: t.operations, activeSeconds: t.active)
     }
+    let hourly = (0..<24).map { h in
+      Int((Double(summary7d.hours[h].active) / 60.0).rounded())
+    }
     return WidgetSnapshot(
       version: 1,
       updatedAt: now.iso8601MS,
@@ -63,7 +67,8 @@ struct WidgetSnapshot: Codable, Equatable {
       focusSeconds: summary7d.focusSeconds,
       appSwitches: summary7d.appSwitches,
       topCategories: Array(cats),
-      last7Days: days
+      last7Days: days,
+      hourlyActiveMinutes: hourly
     )
   }
 

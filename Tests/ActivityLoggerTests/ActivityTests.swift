@@ -379,6 +379,7 @@ extension ActivityTests {
     let snapText = try String(contentsOf: snapURL, encoding: .utf8)
     XCTAssertTrue(snapText.contains("\"operations\" : 1"))
     XCTAssertEqual(snapshot.last7Days.count, 7)
+    XCTAssertEqual(snapshot.hourlyActiveMinutes?.count, 24)
     XCTAssertFalse(snapText.contains("绝密备注"))
     WidgetSnapshot.remove(at: snapURL)
     XCTAssertFalse(FileManager.default.fileExists(atPath: snapURL.path))
@@ -543,7 +544,7 @@ extension ActivityTests {
     var rows: [Activity] = []
     var prevRows: [Activity] = []
     let dailyWeights = [6, 9, 8, 11, 10, 7, 5]
-    let apps = ["Xcode", "墨写", "Safari", "Terminal", "Figma"]
+    let apps = ["Xcode", "MarkWrite", "Safari", "Terminal", "Figma"]
     for (dIdx, day) in week.days.enumerated() {
       let w = dailyWeights[dIdx % dailyWeights.count]
       let baseHours = [9, 10, 11, 14, 15, 16, 17, 20, 21, 22]
@@ -567,8 +568,11 @@ extension ActivityTests {
     for i in 0..<380 {
       prevRows.append(Activity(date: prevRange.start.addingTimeInterval(Double(i * 600)), kind: .typing, app: "Xcode", keys: 30, seconds: 0, project: "", note: ""))
     }
-    rows.append(Activity(date: now.addingTimeInterval(-7200), kind: .journal, app: "", keys: 0, seconds: 2700, project: "LocalSuite 架构打磨", note: ""))
+    rows.append(Activity(date: now.addingTimeInterval(-7200), kind: .journal, app: "", keys: 0, seconds: 2700, project: "素序 · SuSuite 架构打磨", note: ""))
     rows.append(Activity(date: now.addingTimeInterval(-3600), kind: .journal, app: "", keys: 0, seconds: 1800, project: "潮汐邮局", note: ""))
+
+    let isDark = ProcessInfo.processInfo.environment["ACTIVITY_SCREENSHOT_THEME"]?.lowercased() == "dark"
+    let nsAppTheme = NSAppearance(named: isDark ? .darkAqua : .aqua)
 
     let summary = Summary(rows, rulesText: Settings.defaultCategoryRules)
     let report = Report(summary: summary, previous: Summary(prevRows, rulesText: Settings.defaultCategoryRules), period: week, priorPeriod: prevRange)
@@ -584,10 +588,10 @@ extension ActivityTests {
     .environmentObject(Settings.shared)
     .frame(width: 860, height: 540)
     .clipped()
-    .environment(\.colorScheme, .light)
+    .environment(\.colorScheme, isDark ? .dark : .light)
 
     let hosting = NSHostingView(rootView: view)
-    hosting.appearance = NSAppearance(named: .aqua)
+    hosting.appearance = nsAppTheme
     let size = NSSize(width: 860, height: 540)
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: size),
@@ -595,7 +599,7 @@ extension ActivityTests {
       backing: .buffered,
       defer: false
     )
-    window.appearance = NSAppearance(named: .aqua)
+    window.appearance = nsAppTheme
     hosting.frame = NSRect(origin: .zero, size: size)
     window.contentView = hosting
     window.layoutIfNeeded()

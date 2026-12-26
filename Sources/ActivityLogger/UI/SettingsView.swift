@@ -401,13 +401,14 @@ private struct ActivitySuiteStripView: View {
     let id: String
     let name: String
     let symbol: String
+    let mineralColor: Color
   }
 
   private let members: [Member] = [
-    .init(id: "clipstack", name: "ClipStack", symbol: "doc.on.clipboard"),
-    .init(id: "calendartodo", name: "CalendarTodo", symbol: "calendar"),
-    .init(id: "markwrite", name: "MarkWrite", symbol: "doc.text"),
-    .init(id: "activitylogger", name: "ActivityLogger", symbol: "chart.bar.xaxis"),
+    .init(id: "clipstack", name: "ClipStack", symbol: "doc.on.clipboard", mineralColor: Color(red: 0.114, green: 0.435, blue: 0.886)),
+    .init(id: "calendartodo", name: "CalendarTodo", symbol: "calendar", mineralColor: Color(red: 0.875, green: 0.420, blue: 0.153)),
+    .init(id: "markwrite", name: "MarkWrite", symbol: "doc.text", mineralColor: Color(red: 0.784, green: 0.235, blue: 0.180)),
+    .init(id: "activitylogger", name: "ActivityLogger", symbol: "chart.bar.xaxis", mineralColor: Color(red: 0.118, green: 0.549, blue: 0.463)),
   ]
 
   var body: some View {
@@ -445,11 +446,8 @@ private struct ActivitySuiteStripView: View {
               .lineLimit(1)
             HStack(spacing: 3) {
               Circle()
-                .fill(
-                  isSelf
-                    ? Color.accentColor : (installed ? Color.green : Color.secondary.opacity(0.35))
-                )
-                .frame(width: 4.5, height: 4.5)
+                .fill(installed ? m.mineralColor : Color.secondary.opacity(0.32))
+                .frame(width: 5, height: 5)
               Text(isSelf ? "本应用" : (installed ? "已就绪" : "未安装"))
                 .font(.system(size: 9.5))
                 .foregroundStyle(.secondary)
@@ -459,12 +457,15 @@ private struct ActivitySuiteStripView: View {
           .padding(.vertical, 7)
           .padding(.horizontal, 4)
           .background(
-            Color.primary.opacity(isSelf ? 0.06 : 0.03),
+            isSelf ? m.mineralColor.opacity(0.08) : Color.primary.opacity(0.03),
             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
           )
           .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-              .strokeBorder(Color.primary.opacity(isSelf ? 0.14 : 0.07), lineWidth: 0.5)
+              .strokeBorder(
+                isSelf ? m.mineralColor.opacity(0.28) : Color.primary.opacity(0.07),
+                lineWidth: isSelf ? 0.8 : 0.5
+              )
           )
         }
         .buttonStyle(.plain)

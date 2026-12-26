@@ -10,6 +10,8 @@ struct ActivityLoggerApp: App {
   @Environment(\.openWindow) private var openWindow
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+  private static let pineJade = Color(red: 0.118, green: 0.549, blue: 0.463)
+
   var body: some Scene {
     MenuBarExtra {
       MenuRootView()
@@ -17,6 +19,7 @@ struct ActivityLoggerApp: App {
         .environmentObject(storage)
         .environmentObject(permissions)
         .environmentObject(stats)
+        .tint(Self.pineJade)
     } label: {
       // 超限时菜单栏图标变红三角，正常时为铅笔图标
       Image(
@@ -33,6 +36,7 @@ struct ActivityLoggerApp: App {
         .environmentObject(settings)
         .environmentObject(stats)
         .environmentObject(storage)
+        .tint(Self.pineJade)
         .onOpenURL { url in
           appDelegate.handleIncomingURL(url)
         }
@@ -50,6 +54,7 @@ struct ActivityLoggerApp: App {
         .environmentObject(settings)
         .environmentObject(storage)
         .environmentObject(permissions)
+        .tint(Self.pineJade)
     }
   }
 }
