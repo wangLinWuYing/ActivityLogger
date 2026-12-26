@@ -119,10 +119,11 @@ private struct GeneralSettingsTab: View {
         }
       }
 
-      Section("系统生态集成（LocalSuite / 快捷指令 / 桌面快照）") {
-        Toggle("导出只读聚合快照（widget-snapshot.json）", isOn: $settings.exportWidgetSnapshot)
+      Section("LocalSuite 生态协同") {
+        ActivitySuiteStripView()
+        Toggle("向 CalendarTodo 共享聚合节奏", isOn: $settings.exportWidgetSnapshot)
         HStack {
-          Text("仅包含今日与近 7 天聚合数字，不含备注正文。可供 CalendarTodo 时间洞察、桌面小组件或快捷指令读取。")
+          Text("仅输出今日与近 7 天聚合数字（0o600），绝不包含备注正文或原始事件。")
             .font(.caption)
             .foregroundStyle(.secondary)
           Spacer()
@@ -133,13 +134,18 @@ private struct GeneralSettingsTab: View {
             .controlSize(.small)
           }
         }
-        Toggle("自动接收 CalendarTodo 专注与墨写写作里程碑", isOn: $settings.acceptSuiteEvents)
-        Text("仅记录项目名、时长与脱敏字数增量，不保存正文。已注册 activitylogger://dashboard 与 activitylogger://log。")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-        Text("已在系统「快捷指令」中注册「记录项目用时」和「获取今日活动摘要」。")
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        Toggle("自动记录 CalendarTodo 专注与墨写写作里程碑", isOn: $settings.acceptSuiteEvents)
+        DisclosureGroup("自动化与快捷指令") {
+          Text("已在系统「快捷指令」中注册「记录项目用时」与「获取今日活动摘要」。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Text("activitylogger://dashboard  ·  activitylogger://log?project=…&minutes=25")
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
       }
 
       Section {
@@ -381,5 +387,83 @@ private struct AboutTab: View {
         .foregroundStyle(.secondary)
     }
     .padding()
+  }
+}
+
+private struct ActivitySuiteStripView: View {
+  private struct Member: Identifiable {
+    let id: String
+    let name: String
+    let symbol: String
+  }
+
+  private let members: [Member] = [
+    .init(id: "clipstack", name: "ClipStack", symbol: "doc.on.clipboard"),
+    .init(id: "calendartodo", name: "CalendarTodo", symbol: "calendar"),
+    .init(id: "markwrite", name: "墨写", symbol: "doc.text"),
+    .init(id: "activitylogger", name: "ActivityLogger", symbol: "chart.bar.xaxis"),
+  ]
+
+  var body: some View {
+    HStack(spacing: 8) {
+      ForEach(members) { m in
+        let isSelf = m.id == "activitylogger"
+        let appURL = URL(string: "\(m.id)://").flatMap {
+          NSWorkspace.shared.urlForApplication(toOpen: $0)
+        }
+        let installed = isSelf || appURL != nil
+        Button {
+          if let url = appURL, !isSelf {
+            NSWorkspace.shared.openApplication(
+              at: url, configuration: NSWorkspace.OpenConfiguration())
+          } else if !installed,
+            let portal = URL(string: "https://wanglinwuying.github.io/LocalSuite/")
+          {
+            NSWorkspace.shared.open(portal)
+          }
+        } label: {
+          VStack(spacing: 4) {
+            if let appURL {
+              Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+                .resizable()
+                .frame(width: 24, height: 24)
+            } else {
+              Image(systemName: m.symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+            }
+            Text(m.name)
+              .font(.system(size: 10.5, weight: .medium))
+              .foregroundStyle(installed ? .primary : .secondary)
+              .lineLimit(1)
+            HStack(spacing: 3) {
+              Circle()
+                .fill(
+                  isSelf
+                    ? Color.accentColor : (installed ? Color.green : Color.secondary.opacity(0.35))
+                )
+                .frame(width: 4.5, height: 4.5)
+              Text(isSelf ? "本应用" : (installed ? "已就绪" : "未安装"))
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+            }
+          }
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 7)
+          .padding(.horizontal, 4)
+          .background(
+            Color.primary.opacity(isSelf ? 0.06 : 0.03),
+            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+          )
+          .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+              .strokeBorder(Color.primary.opacity(isSelf ? 0.14 : 0.07), lineWidth: 0.5)
+          )
+        }
+        .buttonStyle(.plain)
+      }
+    }
+    .padding(.vertical, 2)
   }
 }

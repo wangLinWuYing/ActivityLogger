@@ -1,5 +1,7 @@
+import AppKit
 import CryptoKit
 import Security
+import SwiftUI
 import XCTest
 
 @testable import ActivityLogger
@@ -500,5 +502,97 @@ extension ActivityTests {
     // 默认分类规则已包含 墨写 / MarkWrite
     XCTAssertEqual(Settings.category(for: "墨写", rulesText: Settings.defaultCategoryRules), "文档")
     XCTAssertEqual(Settings.category(for: "MarkWrite", rulesText: Settings.defaultCategoryRules), "文档")
+  }
+
+  @MainActor
+  func testRenderPortalScreenshotIfRequested() throws {
+    guard let outPath = ProcessInfo.processInfo.environment["ACTIVITY_SCREENSHOT_OUT"],
+      !outPath.isEmpty
+    else {
+      throw XCTSkip("设置 ACTIVITY_SCREENSHOT_OUT 可渲染官网用脱敏演示截图")
+    }
+
+    let prevRecordDuration = Settings.shared.recordDuration
+    Settings.shared.recordDuration = true
+    defer { Settings.shared.recordDuration = prevRecordDuration }
+
+    let cal = Period.calendar
+    let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 11))!
+    let week = Period.week.range(now)
+    let prev = Period.week.step(now, by: -1)
+    let prevRange = Period.week.range(prev)
+
+    var rows: [Activity] = []
+    var prevRows: [Activity] = []
+    let dailyWeights = [6, 9, 8, 11, 10, 7, 5]
+    let apps = ["Xcode", "墨写", "Safari", "Terminal", "Figma"]
+    for (dIdx, day) in week.days.enumerated() {
+      let w = dailyWeights[dIdx % dailyWeights.count]
+      let baseHours = [9, 10, 11, 14, 15, 16, 17, 20, 21, 22]
+      for (hIdx, h) in baseHours.enumerated() {
+        let count = max(1, (w + ((hIdx * 3 + dIdx) % 5)) / 2)
+        for i in 0..<count {
+          let t = day.addingTimeInterval(Double(h * 3600 + i * 160))
+          let app = apps[(dIdx + hIdx + (i == 0 ? 1 : 0)) % apps.count]
+          rows.append(Activity(date: t, kind: .typing, app: app, keys: 42 + (i * 7), seconds: 0, project: "", note: ""))
+          if i % 2 == 0 {
+            rows.append(Activity(date: t.addingTimeInterval(25), kind: .copy, app: app, keys: 0, seconds: 0, project: "", note: ""))
+          }
+          if i % 3 == 0 {
+            rows.append(Activity(date: t.addingTimeInterval(45), kind: .doubleClick, app: app, keys: 0, seconds: 0, project: "", note: ""))
+          }
+          rows.append(Activity(date: t.addingTimeInterval(65), kind: .active, app: app, keys: 0, seconds: 210, project: "", note: ""))
+        }
+      }
+      rows.append(Activity(date: day.addingTimeInterval(18 * 3600), kind: .idle, app: "", keys: 0, seconds: 780, project: "", note: ""))
+    }
+    for i in 0..<380 {
+      prevRows.append(Activity(date: prevRange.start.addingTimeInterval(Double(i * 600)), kind: .typing, app: "Xcode", keys: 30, seconds: 0, project: "", note: ""))
+    }
+    rows.append(Activity(date: now.addingTimeInterval(-7200), kind: .journal, app: "", keys: 0, seconds: 2700, project: "LocalSuite 架构打磨", note: ""))
+    rows.append(Activity(date: now.addingTimeInterval(-3600), kind: .journal, app: "", keys: 0, seconds: 1800, project: "潮汐邮局", note: ""))
+
+    let summary = Summary(rows, rulesText: Settings.defaultCategoryRules)
+    let report = Report(summary: summary, previous: Summary(prevRows, rulesText: Settings.defaultCategoryRules), period: week, priorPeriod: prevRange)
+    let view = Overview(
+      report: report,
+      period: .week,
+      weeklyBrief: nil,
+      dismissWeeklyBrief: { _ in },
+      selectDay: { _ in },
+      selectApp: { _ in },
+      selectCategory: { _ in }
+    )
+    .environmentObject(Settings.shared)
+    .frame(width: 860, height: 540)
+    .clipped()
+    .environment(\.colorScheme, .light)
+
+    let hosting = NSHostingView(rootView: view)
+    hosting.appearance = NSAppearance(named: .aqua)
+    let size = NSSize(width: 860, height: 540)
+    let window = NSWindow(
+      contentRect: NSRect(origin: .zero, size: size),
+      styleMask: [.titled],
+      backing: .buffered,
+      defer: false
+    )
+    window.appearance = NSAppearance(named: .aqua)
+    hosting.frame = NSRect(origin: .zero, size: size)
+    window.contentView = hosting
+    window.layoutIfNeeded()
+    hosting.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+
+    guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+      XCTFail("Failed to allocate bitmap rep")
+      return
+    }
+    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+    guard let png = rep.representation(using: .png, properties: [:]) else {
+      XCTFail("Failed to encode PNG")
+      return
+    }
+    try png.write(to: URL(fileURLWithPath: outPath), options: .atomic)
   }
 }
