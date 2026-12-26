@@ -19,6 +19,8 @@ final class Settings: ObservableObject {
     static let lastBackupTimestamp = "lastBackupTimestamp"
     static let exportWidgetSnapshot = "exportWidgetSnapshot"
     static let acceptSuiteEvents = "acceptSuiteEvents"
+    static let appearanceMode = "appearanceMode"
+    static let syncSuiteAppearance = "syncSuiteAppearance"
     static let dismissedWeeklyBriefKey = "dismissedWeeklyBriefKey"
     static let isPaused = "isPaused"
     static let launchAtLogin = "launchAtLogin"
@@ -99,10 +101,44 @@ final class Settings: ObservableObject {
       }
     }
   }
-  /// 是否接收来自 LocalSuite（CalendarTodo / 墨写）的专注与写作里程碑事件
+  enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var label: String {
+      switch self {
+      case .system: return "跟随系统"
+      case .light: return "浅色"
+      case .dark: return "深色"
+      }
+    }
+    var nsAppearance: NSAppearance? {
+      switch self {
+      case .system: return nil
+      case .light: return NSAppearance(named: .aqua)
+      case .dark: return NSAppearance(named: .darkAqua)
+      }
+    }
+  }
+
+  /// 是否接收来自 SuSuite（CalendarTodo / MarkWrite）的专注与写作里程碑事件
   @Published var acceptSuiteEvents: Bool {
     didSet { defaults.set(acceptSuiteEvents, forKey: Keys.acceptSuiteEvents) }
   }
+  /// 外观模式（跟随系统 / 浅色 / 深色）
+  @Published var appearanceMode: AppearanceMode {
+    didSet {
+      defaults.set(appearanceMode.rawValue, forKey: Keys.appearanceMode)
+      applyAppearance()
+      if !isApplyingRemoteAppearance && syncSuiteAppearance {
+        SuiteEventReceiver.postAppearanceChanged(mode: appearanceMode.rawValue)
+      }
+    }
+  }
+  /// 是否与其它素序应用同步浅色 / 深色外观
+  @Published var syncSuiteAppearance: Bool {
+    didSet { defaults.set(syncSuiteAppearance, forKey: Keys.syncSuiteAppearance) }
+  }
+  private var isApplyingRemoteAppearance = false
   /// 已收起的周报卡片标识（例如 2026-W51）
   @Published var dismissedWeeklyBriefKey: String {
     didSet { defaults.set(dismissedWeeklyBriefKey, forKey: Keys.dismissedWeeklyBriefKey) }
@@ -138,6 +174,8 @@ final class Settings: ObservableObject {
       Keys.ignoredAppsText: "1Password\nBitwarden\n钥匙串\n密码\nPasswords\nKeychain",
       Keys.categoryRulesText: Self.defaultCategoryRules,
       Keys.acceptSuiteEvents: true,
+      Keys.appearanceMode: AppearanceMode.system.rawValue,
+      Keys.syncSuiteAppearance: true,
       Keys.isPaused: false,
       Keys.launchAtLogin: false,
     ])
@@ -157,6 +195,8 @@ final class Settings: ObservableObject {
     self.lastBackupTimestamp = d.double(forKey: Keys.lastBackupTimestamp)
     self.exportWidgetSnapshot = d.bool(forKey: Keys.exportWidgetSnapshot)
     self.acceptSuiteEvents = d.bool(forKey: Keys.acceptSuiteEvents)
+    self.appearanceMode = AppearanceMode(rawValue: d.string(forKey: Keys.appearanceMode) ?? "") ?? .system
+    self.syncSuiteAppearance = d.bool(forKey: Keys.syncSuiteAppearance)
     self.dismissedWeeklyBriefKey = d.string(forKey: Keys.dismissedWeeklyBriefKey) ?? ""
     self.isPaused = d.bool(forKey: Keys.isPaused)
     self.launchAtLogin = d.bool(forKey: Keys.launchAtLogin)
@@ -219,6 +259,19 @@ final class Settings: ObservableObject {
       .map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
     return keywords.contains { lower.contains($0.lowercased()) }
+  }
+
+  func applyAppearance() {
+    DispatchQueue.main.async {
+      NSApp?.appearance = self.appearanceMode.nsAppearance
+    }
+  }
+
+  func applyRemoteAppearance(_ raw: String) {
+    guard syncSuiteAppearance, let mapped = AppearanceMode(rawValue: raw), mapped != appearanceMode else { return }
+    isApplyingRemoteAppearance = true
+    appearanceMode = mapped
+    isApplyingRemoteAppearance = false
   }
 
   /// 与当前持久化状态对齐开机启动项

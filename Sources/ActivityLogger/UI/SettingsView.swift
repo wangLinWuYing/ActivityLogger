@@ -119,8 +119,14 @@ private struct GeneralSettingsTab: View {
         }
       }
 
-      Section("LocalSuite 生态协同") {
+      Section("素序 · SuSuite 生态协同") {
         ActivitySuiteStripView()
+        Picker("外观", selection: $settings.appearanceMode) {
+          ForEach(Settings.AppearanceMode.allCases) { mode in
+            Text(mode.label).tag(mode)
+          }
+        }
+        Toggle("同步素序外观模式（跟随系统 / 浅色 / 深色）", isOn: $settings.syncSuiteAppearance)
         Toggle("向 CalendarTodo 共享聚合节奏", isOn: $settings.exportWidgetSnapshot)
         HStack {
           Text("仅输出今日与近 7 天聚合数字（0o600），绝不包含备注正文或原始事件。")
@@ -134,7 +140,7 @@ private struct GeneralSettingsTab: View {
             .controlSize(.small)
           }
         }
-        Toggle("自动记录 CalendarTodo 专注与墨写写作里程碑", isOn: $settings.acceptSuiteEvents)
+        Toggle("自动记录 CalendarTodo 专注与 MarkWrite 写作里程碑", isOn: $settings.acceptSuiteEvents)
         DisclosureGroup("自动化与快捷指令") {
           Text("已在系统「快捷指令」中注册「记录项目用时」与「获取今日活动摘要」。")
             .font(.caption)
@@ -400,7 +406,7 @@ private struct ActivitySuiteStripView: View {
   private let members: [Member] = [
     .init(id: "clipstack", name: "ClipStack", symbol: "doc.on.clipboard"),
     .init(id: "calendartodo", name: "CalendarTodo", symbol: "calendar"),
-    .init(id: "markwrite", name: "墨写", symbol: "doc.text"),
+    .init(id: "markwrite", name: "MarkWrite", symbol: "doc.text"),
     .init(id: "activitylogger", name: "ActivityLogger", symbol: "chart.bar.xaxis"),
   ]
 

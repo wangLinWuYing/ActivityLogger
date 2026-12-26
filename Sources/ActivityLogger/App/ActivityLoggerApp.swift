@@ -136,8 +136,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 /// 启动引导：权限轮询、三类采集、容量监控依次拉起
 enum Bootstrap {
   static func start() {
-    // 与持久化的开机启动选择对齐
+    // 与持久化的开机启动选择与外观对齐
     Settings.shared.syncLaunchAtLogin()
+    Settings.shared.applyAppearance()
 
     PermissionManager.shared.startPolling()
     UsageMeter.shared.start()

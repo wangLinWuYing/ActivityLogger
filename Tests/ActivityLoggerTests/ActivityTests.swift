@@ -502,6 +502,24 @@ extension ActivityTests {
     // 默认分类规则已包含 墨写 / MarkWrite
     XCTAssertEqual(Settings.category(for: "墨写", rulesText: Settings.defaultCategoryRules), "文档")
     XCTAssertEqual(Settings.category(for: "MarkWrite", rulesText: Settings.defaultCategoryRules), "文档")
+
+    // 跨应用浅色/深色外观同步
+    let prevMode = Settings.shared.appearanceMode
+    let prevSync = Settings.shared.syncSuiteAppearance
+    defer {
+      Settings.shared.syncSuiteAppearance = prevSync
+      Settings.shared.appearanceMode = prevMode
+    }
+    Settings.shared.syncSuiteAppearance = true
+    Settings.shared.applyRemoteAppearance("dark")
+    XCTAssertEqual(Settings.shared.appearanceMode, .dark)
+    Settings.shared.applyRemoteAppearance("light")
+    XCTAssertEqual(Settings.shared.appearanceMode, .light)
+    Settings.shared.applyRemoteAppearance("system")
+    XCTAssertEqual(Settings.shared.appearanceMode, .system)
+    Settings.shared.syncSuiteAppearance = false
+    Settings.shared.applyRemoteAppearance("dark")
+    XCTAssertEqual(Settings.shared.appearanceMode, .system)
   }
 
   @MainActor

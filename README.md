@@ -129,15 +129,15 @@ ActivityLogger/
 
 ---
 
-## LocalSuite 原生效率生态
+## 素序 · SuSuite 原生效率生态
 
-本应用是零依赖、纯本地 macOS 效率四件套 [LocalSuite](https://wanglinwuying.github.io/LocalSuite/)（[总览仓库](https://github.com/wangLinWuYing/LocalSuite)）的一部分，四款工具可完全独立使用，安装在一起可自动联动（支持 `activitylogger://dashboard`、`activitylogger://log` 与 CalendarTodo 专注 / 墨写写作里程碑自动记账）：
+本应用是零依赖、纯本地 macOS 效率四件套 [素序 · SuSuite](https://wanglinwuying.github.io/LocalSuite/)（[总览仓库](https://github.com/wangLinWuYing/LocalSuite)）的一部分，四款工具可完全独立使用，安装在一起可自动联动与同步浅色/深色外观（支持 `activitylogger://dashboard`、`activitylogger://log` 与 CalendarTodo 专注 / MarkWrite 写作里程碑自动记账）：
 
 | 应用 | 定位 | 联动能力 |
 | --- | --- | --- |
-| [ClipStack](https://github.com/wangLinWuYing/ClipStack) | 剪贴板历史 · OCR · 粘贴栈 | `⌘K` 一键转待办或送入墨写素材箱，开会时自动隐身暂停 |
+| [ClipStack](https://github.com/wangLinWuYing/ClipStack) | 剪贴板历史 · OCR · 粘贴栈 | `⌘K` 一键转待办或送入 MarkWrite 素材箱，开会时自动隐身暂停 |
 | [CalendarTodo](https://github.com/wangLinWuYing/CalendarTodo) | 屏幕边缘日程 · 待办 · 番茄钟 | 叠加展示 ActivityLogger 7 天节奏，专注完成自动记入项目用时 |
-| [墨写 MarkWrite](https://github.com/wangLinWuYing/MarkWrite) | 中文长篇 Markdown 写作 · EPUB | 保存时广播脱敏写作里程碑，支持一键打开三合一复盘周报 |
+| [MarkWrite](https://github.com/wangLinWuYing/MarkWrite) | 中文长篇 Markdown 写作 · EPUB | 保存时广播脱敏写作里程碑，支持一键打开三合一复盘周报 |
 | **ActivityLogger**（当前） | 加密操作节奏 · 专注块 · 复盘 | 本地 AES-GCM 加密归档，向外输出脱敏只读聚合快照 |
 
 ---

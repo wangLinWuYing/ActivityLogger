@@ -36,13 +36,24 @@ enum ActivityURLCommand: Equatable {
   }
 }
 
-/// 监听 LocalSuite（CalendarTodo / 墨写）发出的实时脱敏事件并自动记入本机加密日志。
+/// 监听「素序 · SuSuite」（CalendarTodo / MarkWrite）发出的实时脱敏事件并自动记入本机加密日志。
 final class SuiteEventReceiver {
   static let shared = SuiteEventReceiver()
 
   enum EventName {
     static let focusEnded = Notification.Name("com.wanglinwuying.suite.focus.ended")
     static let writingMilestone = Notification.Name("com.wanglinwuying.suite.writing.milestone")
+    static let appearanceChanged = Notification.Name("com.wanglinwuying.suite.appearance.changed")
+  }
+
+  static func postAppearanceChanged(mode: String) {
+    guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+    DistributedNotificationCenter.default().postNotificationName(
+      EventName.appearanceChanged,
+      object: nil,
+      userInfo: ["mode": mode, "source": "ActivityLogger"],
+      deliverImmediately: true
+    )
   }
 
   private var observers: [NSObjectProtocol] = []
@@ -69,7 +80,13 @@ final class SuiteEventReceiver {
       }
     }
 
-    observers = [focusObs, writingObs]
+    let appearanceObs = dnc.addObserver(forName: EventName.appearanceChanged, object: nil, queue: .main) { note in
+      if let source = note.userInfo?["source"] as? String, source == "ActivityLogger" { return }
+      guard let mode = note.userInfo?["mode"] as? String else { return }
+      Settings.shared.applyRemoteAppearance(mode)
+    }
+
+    observers = [focusObs, writingObs, appearanceObs]
   }
 
   static func event(fromFocusUserInfo userInfo: [AnyHashable: Any]?, date: Date = Date()) -> LogEvent? {
@@ -90,7 +107,7 @@ final class SuiteEventReceiver {
     let delta = (userInfo["wordsDelta"] as? Int) ?? 0
     guard delta >= 50 else { return nil }
     let rawProject = (userInfo["project"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let project = rawProject.isEmpty ? "墨写创作" : String(rawProject.prefix(80))
+    let project = rawProject.isEmpty ? "MarkWrite 创作" : String(rawProject.prefix(80))
     let totalWords = (userInfo["totalWords"] as? Int) ?? 0
     let minutes = max(0, min(1440, (userInfo["minutes"] as? Int) ?? 0))
     let note = "[MarkWrite] 本次净增 \(delta) 字（当前文档共 \(totalWords) 字）"
