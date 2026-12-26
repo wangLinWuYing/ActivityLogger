@@ -127,7 +127,10 @@ struct MenuRootView: View {
 
       Toggle("暂停记录", isOn: $settings.isPaused)
       Button("打开记录文件夹") { openLogFolder() }
-      Button("设置…") { openSettings() }
+      Button("设置…") {
+        openSettings()
+        NSApp.activate(ignoringOtherApps: true)
+      }
       Button("退出 ActivityLogger") { NSApp.terminate(nil) }
         .keyboardShortcut("q")
     }
@@ -189,7 +192,9 @@ struct MenuRootView: View {
 
   private func openLogFolder() {
     let url = URL(fileURLWithPath: settings.logDirectory, isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    try? FileManager.default.createDirectory(
+      at: url, withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
     NSWorkspace.shared.open(url)
   }
 

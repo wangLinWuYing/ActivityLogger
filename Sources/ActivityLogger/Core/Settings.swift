@@ -47,7 +47,10 @@ final class Settings: ObservableObject {
   }
   /// 容量提醒阈值（MB），默认 30
   @Published var thresholdMB: Double {
-    didSet { defaults.set(thresholdMB, forKey: Keys.thresholdMB) }
+    didSet {
+      defaults.set(thresholdMB, forKey: Keys.thresholdMB)
+      StorageMeter.shared.reevaluate()
+    }
   }
   @Published var recordMouse: Bool {
     didSet { defaults.set(recordMouse, forKey: Keys.recordMouse) }
@@ -76,8 +79,12 @@ final class Settings: ObservableObject {
   }
   /// 忽略名单：换行或逗号分隔，按应用名“包含且忽略大小写”匹配
   @Published var ignoredAppsText: String {
-    didSet { defaults.set(ignoredAppsText, forKey: Keys.ignoredAppsText) }
+    didSet {
+      defaults.set(ignoredAppsText, forKey: Keys.ignoredAppsText)
+      cachedIgnoredKeywords = Self.parseIgnoredKeywords(ignoredAppsText)
+    }
   }
+  private var cachedIgnoredKeywords: [String] = []
   /// 应用分类规则：每行格式为 `分类名: 关键词1, 关键词2`
   @Published var categoryRulesText: String {
     didSet { defaults.set(categoryRulesText, forKey: Keys.categoryRulesText) }
@@ -127,6 +134,7 @@ final class Settings: ObservableObject {
   /// 外观模式（跟随系统 / 浅色 / 深色）
   @Published var appearanceMode: AppearanceMode {
     didSet {
+      guard oldValue != appearanceMode else { return }
       defaults.set(appearanceMode.rawValue, forKey: Keys.appearanceMode)
       applyAppearance()
       if !isApplyingRemoteAppearance && syncSuiteAppearance {
@@ -248,22 +256,30 @@ final class Settings: ObservableObject {
     return base.appendingPathComponent("ActivityLogger/logs", isDirectory: true).path
   }
 
+  private static func parseIgnoredKeywords(_ text: String) -> [String] {
+    text
+      .components(separatedBy: CharacterSet(charactersIn: "\n,"))
+      .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+      .filter { !$0.isEmpty }
+  }
+
   /// 判断某 App 是否命中忽略名单
   func isIgnored(_ app: String?) -> Bool {
     guard let app, !app.isEmpty else { return false }
     if app == "ActivityLogger" { return true }
     let lower = app.lowercased()
-    let keywords =
-      ignoredAppsText
-      .components(separatedBy: CharacterSet(charactersIn: "\n,"))
-      .map { $0.trimmingCharacters(in: .whitespaces) }
-      .filter { !$0.isEmpty }
-    return keywords.contains { lower.contains($0.lowercased()) }
+    let keywords = cachedIgnoredKeywords.isEmpty && !ignoredAppsText.isEmpty
+      ? Self.parseIgnoredKeywords(ignoredAppsText)
+      : cachedIgnoredKeywords
+    return keywords.contains { lower.contains($0) }
   }
 
   func applyAppearance() {
-    DispatchQueue.main.async {
-      NSApp?.appearance = self.appearanceMode.nsAppearance
+    let apply: () -> Void = { NSApp?.appearance = self.appearanceMode.nsAppearance }
+    if Thread.isMainThread {
+      apply()
+    } else {
+      DispatchQueue.main.async(execute: apply)
     }
   }
 

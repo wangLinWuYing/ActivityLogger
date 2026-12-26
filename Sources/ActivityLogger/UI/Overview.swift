@@ -153,11 +153,16 @@ struct Overview: View {
                 Text("暂无可归类记录").foregroundStyle(.secondary)
               }
               ForEach(Array(summary.rankedCategories.prefix(8)), id: \.self) { name in
-                let row = summary.categories[name]!
-                let fraction =
-                  totals.sampled
-                  ? Double(row.active) / Double(max(1, totals.active))
-                  : Double(row.operations) / Double(max(1, totals.operations))
+                let row = summary.categories[name] ?? Totals()
+                let fraction = min(
+                  1,
+                  max(
+                    0,
+                    totals.active > 0
+                      ? Double(row.active) / Double(max(1, totals.active))
+                      : Double(row.operations) / Double(max(1, totals.operations))
+                  )
+                )
                 Button {
                   selectCategory(name)
                 } label: {
@@ -183,14 +188,19 @@ struct Overview: View {
               }
             }
           }
-          panel("应用排行", hint: (totals.sampled ? "按活跃时长" : "按操作量") + " · 点击下钻到时间轴") {
+          panel("应用排行", hint: (totals.active > 0 ? "按活跃时长" : "按操作量") + " · 点击下钻到时间轴") {
             if summary.apps.isEmpty { Text("暂无应用记录").foregroundStyle(.secondary) }
             ForEach(Array(summary.rankedApps.prefix(10)), id: \.self) { name in
-              let row = summary.apps[name]!
-              let fraction =
-                totals.sampled
-                ? Double(row.active) / Double(max(1, totals.active))
-                : Double(row.operations) / Double(max(1, totals.operations))
+              let row = summary.apps[name] ?? Totals()
+              let fraction = min(
+                1,
+                max(
+                  0,
+                  totals.active > 0
+                    ? Double(row.active) / Double(max(1, totals.active))
+                    : Double(row.operations) / Double(max(1, totals.operations))
+                )
+              )
               Button {
                 selectApp(name)
               } label: {
@@ -313,7 +323,7 @@ struct Overview: View {
     return ScrollView(.horizontal, showsIndicators: true) {
       HStack(alignment: .top, spacing: 3) {
         VStack(spacing: 3) {
-          ForEach(["一", "", "三", "", "五", "", "日"], id: \.self) { label in
+          ForEach(Array(["一", "", "三", "", "五", "", "日"].enumerated()), id: \.offset) { _, label in
             Text(label)
               .font(.system(size: 9))
               .foregroundStyle(.secondary)

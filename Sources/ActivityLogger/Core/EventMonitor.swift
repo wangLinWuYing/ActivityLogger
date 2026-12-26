@@ -54,13 +54,21 @@ final class EventMonitor {
   }
 
   func stop() {
-    if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: false) }
-    if let source = runLoopSource {
-      CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-    }
+    let tap = eventTap
+    let source = runLoopSource
     eventTap = nil
     runLoopSource = nil
     firstClickApp = nil
+    if let tap {
+      CGEvent.tapEnable(tap: tap, enable: false)
+    }
+    if let source {
+      CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+      CFRunLoopSourceInvalidate(source)
+    }
+    if let tap {
+      CFMachPortInvalidate(tap)
+    }
   }
 
   // MARK: - 事件分发
@@ -68,8 +76,10 @@ final class EventMonitor {
   private func handle(type: CGEventType, event: CGEvent) {
     switch type {
     case .tapDisabledByTimeout, .tapDisabledByUserInput:
-      // 系统超时回收 tap 时重新启用
-      if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: true) }
+      // 系统超时回收 tap 时重新启用（暂停或已停用时不再重新开启）
+      if let tap = eventTap, !Settings.shared.isPaused {
+        CGEvent.tapEnable(tap: tap, enable: true)
+      }
     case .leftMouseDown:
       handleLeftDown(event)
     case .keyDown:

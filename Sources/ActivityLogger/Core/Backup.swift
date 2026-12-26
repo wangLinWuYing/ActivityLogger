@@ -97,7 +97,9 @@ enum BackupManager {
     ].joined(separator: "\u{1F}")
   }
 
-  static func readAllEvents(from archive: Archive) -> (events: [LogEvent], skipped: Int) {
+  static func readAllEvents(from archive: Archive, requireKeyIfEncrypted: Bool = false) throws
+    -> (events: [LogEvent], skipped: Int)
+  {
     let fm = FileManager.default
     guard let items = try? fm.contentsOfDirectory(
       at: archive.directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
@@ -106,12 +108,20 @@ enum BackupManager {
       return ([], 0)
     }
 
+    let sortedItems = items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
+    let hasEncrypted = sortedItems.contains { $0.pathExtension.lowercased() == "al2" }
+    let secret: SymmetricKey?
+    if hasEncrypted && requireKeyIfEncrypted {
+      secret = try archive.key(false)
+    } else {
+      secret = try? archive.key(false)
+    }
+
     var events: [LogEvent] = []
     var skipped = 0
     let decoder = JSONDecoder()
-    let secret = try? archive.key(false)
 
-    for url in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+    for url in sortedItems {
       let ext = url.pathExtension.lowercased()
       guard ext == "al2" || ext == "jsonl" else { continue }
       guard let attrs = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
@@ -157,7 +167,7 @@ enum BackupManager {
   ) throws -> Int {
     guard !password.isEmpty else { throw BackupError.emptyPassword }
     guard password.count >= 6 else { throw BackupError.passwordTooShort }
-    let (events, _) = readAllEvents(from: archive)
+    let (events, _) = try readAllEvents(from: archive, requireKeyIfEncrypted: true)
     let salt = try randomSalt()
     let key = try deriveKey(password: password, salt: salt, iterations: iterations)
     let plaintext = try JSONEncoder().encode(Payload(events: events))
@@ -188,6 +198,9 @@ enum BackupManager {
       throw BackupError.invalidFile
     }
     guard envelope.version == 1 else { throw BackupError.unsupportedVersion }
+    guard !envelope.salt.isEmpty, (1_000...2_000_000).contains(envelope.iterations) else {
+      throw BackupError.invalidFile
+    }
     let key = try deriveKey(
       password: password, salt: envelope.salt, iterations: envelope.iterations)
     let plaintext: Data
@@ -203,7 +216,7 @@ enum BackupManager {
       throw BackupError.invalidFile
     }
 
-    let existing = readAllEvents(from: archive).events
+    let existing = (try? readAllEvents(from: archive))?.events ?? []
     var seen = Set(existing.map(eventFingerprint))
     var imported = 0
     var duplicates = 0

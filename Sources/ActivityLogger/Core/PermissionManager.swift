@@ -15,11 +15,13 @@ final class PermissionManager: ObservableObject {
   private init() {}
 
   func refresh() {
-    accessibilityGranted = AXIsProcessTrusted()
-    inputMonitoringGranted = Self.checkInputMonitoring()
+    let ax = AXIsProcessTrusted()
+    let im = Self.checkInputMonitoring()
+    if accessibilityGranted != ax { accessibilityGranted = ax }
+    if inputMonitoringGranted != im { inputMonitoringGranted = im }
 
     let settings = Settings.shared
-    if accessibilityGranted && inputMonitoringGranted && !settings.isPaused
+    if ax && im && !settings.isPaused
       && (settings.recordMouse || settings.recordTyping)
     {
       // 首次启动可能尚未授权；权限齐备后重试，已有监听时 start() 会直接返回。

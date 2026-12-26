@@ -19,7 +19,10 @@ final class LocalKey {
     var lookup = query
     lookup[kSecReturnData as String] = true
     let status = SecItemCopyMatching(lookup as CFDictionary, &result)
-    if status == errSecSuccess, let bytes = result as? Data, bytes.count == 32 {
+    if status == errSecSuccess {
+      guard let bytes = result as? Data, bytes.count == 32 else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
       let key = SymmetricKey(data: bytes)
       cached = key
       return key
@@ -32,6 +35,15 @@ final class LocalKey {
     item[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
     item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
     let added = SecItemAdd(item as CFDictionary, nil)
+    if added == errSecDuplicateItem {
+      var retryResult: CFTypeRef?
+      let retryStatus = SecItemCopyMatching(lookup as CFDictionary, &retryResult)
+      if retryStatus == errSecSuccess, let bytes = retryResult as? Data, bytes.count == 32 {
+        let existingKey = SymmetricKey(data: bytes)
+        cached = existingKey
+        return existingKey
+      }
+    }
     guard added == errSecSuccess else {
       throw NSError(domain: NSOSStatusErrorDomain, code: Int(added))
     }
@@ -89,13 +101,13 @@ struct Archive {
     let decoder = JSONDecoder()
     // 旧版本按写入时本地日期分文件。覆盖跨午夜和时区变化，再按事件时间过滤。
     let calendar = Period.calendar
-    let dates =
-      [calendar.date(byAdding: .day, value: -1, to: interval.start)!] + interval.days + [
-        interval.end
-      ]
-    for date in dates {
+    let prevDay = calendar.date(byAdding: .day, value: -1, to: interval.start) ?? interval.start
+    let rawDates = [prevDay] + interval.days + [interval.end]
+    var seenKeys = Set<String>()
+    let dayKeys = rawDates.map(\.dayKey).filter { seenKeys.insert($0).inserted }
+    for keyName in dayKeys {
       for ext in ["jsonl", "al2"] {
-        let file = directory.appendingPathComponent(date.dayKey + "." + ext)
+        let file = directory.appendingPathComponent(keyName + "." + ext)
         guard FileManager.default.fileExists(atPath: file.path) else { continue }
         do {
           let attrs = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
@@ -207,8 +219,10 @@ final class LogWriter {
   func clearDailyIndex(done: (() -> Void)? = nil) {
     let path = Settings.shared.logDirectory
     queue.async {
-      DailyIndex.clear(in: URL(fileURLWithPath: path))
-      DispatchQueue.main.async { done?() }
+      self.reader.async {
+        DailyIndex.clear(in: URL(fileURLWithPath: path))
+        DispatchQueue.main.async { done?() }
+      }
     }
   }
 

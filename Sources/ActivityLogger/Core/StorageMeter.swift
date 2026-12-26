@@ -17,6 +17,7 @@ final class StorageMeter: ObservableObject {
   private init() {}
 
   func start() {
+    timer?.invalidate()
     rescan()
     let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
       self?.rescan()
@@ -24,6 +25,12 @@ final class StorageMeter: ObservableObject {
     RunLoop.main.add(timer, forMode: .common)
     self.timer = timer
     requestNotificationAuthorization()
+  }
+
+  func reevaluate() {
+    DispatchQueue.main.async {
+      self.evaluate()
+    }
   }
 
   /// LogWriter 每写入一条实时累加，保证接近阈值时反应及时
@@ -109,7 +116,7 @@ final class StorageMeter: ObservableObject {
       let ext = url.pathExtension.lowercased()
       guard ext == "al2" || ext == "jsonl" else { continue }
       let stem = url.deletingPathExtension().lastPathComponent
-      guard stem.count == 10, stem < cutoffKey,
+      guard stem.count == 10, Self.isDayKey(stem), stem < cutoffKey,
         let attrs = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
         attrs.isRegularFile == true
       else { continue }
@@ -119,14 +126,25 @@ final class StorageMeter: ObservableObject {
     return (matched, total)
   }
 
+  private static func isDayKey(_ stem: String) -> Bool {
+    let chars = Array(stem)
+    guard chars.count == 10, chars[4] == "-", chars[7] == "-" else { return false }
+    for (idx, ch) in chars.enumerated() where idx != 4 && idx != 7 {
+      if !ch.isASCII || !ch.isNumber { return false }
+    }
+    return true
+  }
+
   // MARK: - 通知
 
   private func requestNotificationAuthorization() {
+    guard Bundle.main.bundleURL.pathExtension == "app" else { return }
     UNUserNotificationCenter.current()
       .requestAuthorization(options: [.alert, .sound]) { _, _ in }
   }
 
   private func sendOverLimitNotification(bytes: Int64, limit: Int64) {
+    guard Bundle.main.bundleURL.pathExtension == "app" else { return }
     let content = UNMutableNotificationContent()
     content.title = "ActivityLogger：记录文件夹已超过容量阈值"
     content.body = String(

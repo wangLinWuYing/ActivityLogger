@@ -45,6 +45,7 @@ struct LogProjectTimeIntent: AppIntent {
       project: trimmed, note: cleanNote)
   }
 
+  @MainActor
   func perform() async throws -> some IntentResult & ProvidesDialog {
     let event = try Self.makeEvent(project: project, minutes: minutes, note: note)
     let ok = await withCheckedContinuation { continuation in
@@ -90,6 +91,7 @@ struct TodaySummaryIntent: AppIntent {
     return lines.joined(separator: "\n")
   }
 
+  @MainActor
   func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
     let now = Date()
     let range = Period.day.range(now)

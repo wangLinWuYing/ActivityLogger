@@ -41,7 +41,7 @@ struct ActivityLoggerApp: App {
           appDelegate.handleIncomingURL(url)
         }
     }
-    .handlesExternalEvents(matching: Set(["activitylogger", "dashboard", "log"]))
+    .handlesExternalEvents(matching: Set(["dashboard", "open"]))
     .defaultSize(width: 1000, height: 720)
     .windowResizability(.contentMinSize)
     .onChange(of: appDelegate.openRequest) { _, _ in

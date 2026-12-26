@@ -13,10 +13,11 @@ enum ActivityURLCommand: Equatable {
     let action = host.isEmpty ? pathSegment : host
     let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
     let query = Dictionary(
-      uniqueKeysWithValues: (components?.queryItems ?? []).compactMap { item -> (String, String)? in
+      (components?.queryItems ?? []).compactMap { item -> (String, String)? in
         guard let value = item.value else { return nil }
         return (item.name.lowercased(), value)
-      }
+      },
+      uniquingKeysWith: { _, last in last }
     )
 
     switch action {
@@ -92,7 +93,14 @@ final class SuiteEventReceiver {
   static func event(fromFocusUserInfo userInfo: [AnyHashable: Any]?, date: Date = Date()) -> LogEvent? {
     guard let userInfo else { return nil }
     let completed = (userInfo["completed"] as? Bool) ?? false
-    let elapsedSeconds = (userInfo["elapsedSeconds"] as? Int) ?? 0
+    let elapsedSeconds: Int
+    if let exact = userInfo["elapsedSeconds"] as? Int {
+      elapsedSeconds = exact
+    } else if let num = userInfo["elapsedSeconds"] as? NSNumber {
+      elapsedSeconds = Int(num.doubleValue.rounded())
+    } else {
+      elapsedSeconds = 0
+    }
     guard completed || elapsedSeconds >= 60 else { return nil }
     let rawProject = (userInfo["project"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let project = rawProject.isEmpty ? "CalendarTodo 专注" : String(rawProject.prefix(80))

@@ -28,6 +28,9 @@ final class StatsStore: ObservableObject {
     }
   }
 
+  private static let snapshotWriteQueue = DispatchQueue(
+    label: "com.local.activitylogger.widgetSnapshot", qos: .utility)
+
   func refreshWidgetSnapshot(now: Date = Date(), force: Bool = false) {
     guard Settings.shared.exportWidgetSnapshot else { return }
     if !force && now.timeIntervalSince(lastSnapshotWrite) < 30 { return }
@@ -35,9 +38,10 @@ final class StatsStore: ObservableObject {
     let rules = Settings.shared.categoryRulesText
     let interval = Period.last7Days.range(now)
     LogWriter.shared.read(interval) { history in
+      guard Settings.shared.exportWidgetSnapshot else { return }
       let summary = Summary(history.rows, rulesText: rules)
       let snapshot = WidgetSnapshot.build(from: summary, now: now)
-      DispatchQueue.global(qos: .utility).async {
+      Self.snapshotWriteQueue.async {
         try? WidgetSnapshot.write(snapshot)
       }
     }

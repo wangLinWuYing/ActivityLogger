@@ -6,13 +6,20 @@ final class UsageMeter {
   static let shared = UsageMeter()
   private var last: Date?
   private var timer: Timer?
-  private var isSuspended = false
+  private var isSystemSleeping = false
+  private var isScreenSleeping = false
+  private var isScreenLocked = false
+  private var isManuallySuspended = false
+  private var isSuspended: Bool {
+    isSystemSleeping || isScreenSleeping || isScreenLocked || isManuallySuspended
+  }
   private var observers: [NSObjectProtocol] = []
 
   func reset() { last = nil }
 
   func setSuspended(_ suspended: Bool) {
-    isSuspended = suspended
+    isManuallySuspended = suspended
+    if suspended { TextComposer.shared.flush(reason: "suspended") }
     reset()
   }
 
@@ -28,37 +35,47 @@ final class UsageMeter {
   private func installObservers() {
     let ws = NSWorkspace.shared.notificationCenter
     let dnc = DistributedNotificationCenter.default()
-    let sleepNames: [Notification.Name] = [
-      NSWorkspace.willSleepNotification,
-      NSWorkspace.screensDidSleepNotification,
-    ]
-    let wakeNames: [Notification.Name] = [
-      NSWorkspace.didWakeNotification,
-      NSWorkspace.screensDidWakeNotification,
-    ]
-    for name in sleepNames {
-      observers.append(
-        ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-          self?.setSuspended(true)
-        })
-    }
-    for name in wakeNames {
-      observers.append(
-        ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-          self?.setSuspended(false)
-        })
-    }
+
+    observers.append(
+      ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) {
+        [weak self] _ in
+        self?.isSystemSleeping = true
+        TextComposer.shared.flush(reason: "sleep")
+        self?.reset()
+      })
+    observers.append(
+      ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) {
+        [weak self] _ in
+        self?.isSystemSleeping = false
+        self?.reset()
+      })
+    observers.append(
+      ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) {
+        [weak self] _ in
+        self?.isScreenSleeping = true
+        TextComposer.shared.flush(reason: "screenSleep")
+        self?.reset()
+      })
+    observers.append(
+      ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) {
+        [weak self] _ in
+        self?.isScreenSleeping = false
+        self?.reset()
+      })
     observers.append(
       dnc.addObserver(
         forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
       ) { [weak self] _ in
-        self?.setSuspended(true)
+        self?.isScreenLocked = true
+        TextComposer.shared.flush(reason: "lock")
+        self?.reset()
       })
     observers.append(
       dnc.addObserver(
         forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
       ) { [weak self] _ in
-        self?.setSuspended(false)
+        self?.isScreenLocked = false
+        self?.reset()
       })
   }
 
