@@ -319,17 +319,17 @@ private struct PrivacySettingsTab: View {
 
   var body: some View {
     Form {
-      Section("系统权限（授权后自动生效，无需重启）") {
+      Section("系统权限（更新版本后若开关已开但仍显示未授权，请点「-」移除后重新添加）") {
         permissionRow(
           "辅助功能（Accessibility）",
           granted: permissions.accessibilityGranted,
           actionTitle: "打开设置",
-          action: permissions.openAccessibilitySettings)
+          action: permissions.requestAccessibilityPrompt)
         permissionRow(
           "输入监控（Input Monitoring）",
           granted: permissions.inputMonitoringGranted,
           actionTitle: "打开设置",
-          action: permissions.openInputMonitoringSettings)
+          action: permissions.requestInputMonitoringPrompt)
         Button("重新检测权限") { permissions.refresh() }
       }
 

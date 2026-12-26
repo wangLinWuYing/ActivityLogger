@@ -136,7 +136,10 @@ struct MenuRootView: View {
     }
     .padding(12)
     .frame(width: 310)
-    .onAppear { stats.restore(force: true) }
+    .onAppear {
+      permissions.refresh()
+      stats.restore(force: true)
+    }
   }
 
   private var permissionBanner: some View {
@@ -149,11 +152,15 @@ struct MenuRootView: View {
           Button("辅助功能") { permissions.requestAccessibilityPrompt() }
         }
         if !permissions.inputMonitoringGranted {
-          Button("输入监控") { permissions.openInputMonitoringSettings() }
+          Button("输入监控") { permissions.requestInputMonitoringPrompt() }
         }
       }
       .buttonStyle(.bordered)
       .controlSize(.small)
+      Text("更新版本后若系统开关已开仍提示未授权，请在系统设置中点「-」移除旧项后重新添加（输入监控需重启生效）。")
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
     .padding(8)
     .background(Color.orange.opacity(0.10))

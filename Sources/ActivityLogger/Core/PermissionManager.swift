@@ -35,16 +35,25 @@ final class PermissionManager: ObservableObject {
   func startPolling() {
     refresh()
     pollTimer?.invalidate()
-    pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+    let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
       self?.refresh()
     }
+    RunLoop.main.add(timer, forMode: .common)
+    pollTimer = timer
   }
 
-  /// 弹出系统的辅助功能授权引导弹窗
+  /// 触发系统辅助功能注册，并直接跳转到「系统设置 → 辅助功能」避免旧签名条目被静默忽略
   func requestAccessibilityPrompt() {
     let options =
       [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
     _ = AXIsProcessTrustedWithOptions(options)
+    openAccessibilitySettings()
+  }
+
+  /// 触发系统输入监控注册，并直接跳转到「系统设置 → 输入监控」
+  func requestInputMonitoringPrompt() {
+    _ = CGRequestListenEventAccess()
+    openInputMonitoringSettings()
   }
 
   func openAccessibilitySettings() {
