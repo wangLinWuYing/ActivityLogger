@@ -189,18 +189,18 @@ struct Dashboard: View {
           Spacer()
         }
       }
-      .frame(minWidth: 655, minHeight: 540)
+      .frame(minWidth: 700, minHeight: 540)
       .navigationTitle(tab.rawValue)
       .navigationSubtitle(range.title)
     }
-    .frame(minWidth: 855, minHeight: 570)
+    .frame(minWidth: 900, minHeight: 570)
     .onAppear {
       UserDefaults.standard.set(true, forKey: "didPresentActivityCenterV2")
       refresh()
     }
     .onChange(of: range) { _, _ in refresh() }
     .onChange(of: tab) { _, newTab in
-      if newTab == .history, let data, !data.rowsLoaded {
+      if newTab == .history, period == .year, data?.rowsLoaded != true {
         refresh()
       }
     }
@@ -245,7 +245,7 @@ struct Dashboard: View {
       // 年度概览与助手走加密每日聚合缓存，实现 52 周热力图秒开；切到时间轴时再按需加载原始行
       LogWriter.shared.summarize(current: current, previous: previous, rulesText: rules) {
         report, warning in
-        guard request == token else { return }
+        guard request == token, tab != .history else { return }
         data = Snapshot(report: report, warning: warning)
       }
     } else {
@@ -254,16 +254,18 @@ struct Dashboard: View {
         data = Snapshot(history: history, period: current, previous: previous, rulesText: rules)
       }
     }
-    refreshWeeklyBrief(rules: rules)
+    refreshWeeklyBrief(rules: rules, token: token)
   }
 
-  private func refreshWeeklyBrief(rules: String) {
+  private func refreshWeeklyBrief(rules: String, token: UUID) {
     let spec = WeeklyBrief.lastCompletedWeek()
     guard settings.dismissedWeeklyBriefKey != spec.weekKey else {
       weeklyBrief = nil
       return
     }
+    let dir = settings.logDirectory
     LogWriter.shared.read(DateInterval(start: spec.prior.start, end: spec.current.end)) { history in
+      guard request == token, settings.logDirectory == dir else { return }
       let brief = WeeklyBrief.build(rows: history.rows, rulesText: rules)
       weeklyBrief = brief.hasData ? brief : nil
     }

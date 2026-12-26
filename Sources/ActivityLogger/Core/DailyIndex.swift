@@ -131,10 +131,16 @@ enum DailyIndex {
     var failures: [String] = []
     let cal = Period.calendar
 
+    var seenFailures = Set<String>()
     for day in interval.days {
       let dayKey = day.dayKey
       let dayStart = cal.startOfDay(for: day)
-      let fp = sourceFingerprint(for: dayKey, in: archive.directory)
+      let prevKey = cal.date(byAdding: .day, value: -1, to: dayStart)?.dayKey ?? ""
+      let nextKey = cal.date(byAdding: .day, value: 1, to: dayStart)?.dayKey ?? ""
+      let dayFP = sourceFingerprint(for: dayKey, in: archive.directory)
+      let prevFP = sourceFingerprint(for: prevKey, in: archive.directory)
+      let nextFP = sourceFingerprint(for: nextKey, in: archive.directory)
+      let fp = "\(prevFP)|\(dayFP)|\(nextFP)"
       let isHistorical = dayKey < todayKey
 
       if isHistorical, let cached = cache.entries[dayKey], cached.fingerprint == fp {
@@ -143,32 +149,26 @@ enum DailyIndex {
         continue
       }
 
-      if fp.isEmpty {
-        // 当天没有对应的日文件（仍兼容旧版跨午夜场景：若需要可检查相邻日，这里仅在目录有文件时跳过空天）
-        let prevKey = cal.date(byAdding: .day, value: -1, to: dayStart)?.dayKey ?? ""
-        let nextKey = cal.date(byAdding: .day, value: 1, to: dayStart)?.dayKey ?? ""
-        let hasAdjacent =
-          !sourceFingerprint(for: prevKey, in: archive.directory).isEmpty
-          || !sourceFingerprint(for: nextKey, in: archive.directory).isEmpty
-        if !hasAdjacent {
-          if isHistorical {
-            let empty = DailySummaryEntry(
-              dayKey: dayKey, fingerprint: fp, totals: Totals(),
-              hours: Array(repeating: Totals(), count: 24),
-              apps: [:], categories: [:], projects: [:],
-              appSwitches: 0, hourlySwitches: Array(repeating: 0, count: 24), focusBlocks: [])
-            cache.entries[dayKey] = empty
-            dirty = true
-          }
-          misses += 1
-          continue
+      if dayFP.isEmpty && prevFP.isEmpty && nextFP.isEmpty {
+        if isHistorical {
+          let empty = DailySummaryEntry(
+            dayKey: dayKey, fingerprint: fp, totals: Totals(),
+            hours: Array(repeating: Totals(), count: 24),
+            apps: [:], categories: [:], projects: [:],
+            appSwitches: 0, hourlySwitches: Array(repeating: 0, count: 24), focusBlocks: [])
+          cache.entries[dayKey] = empty
+          dirty = true
         }
+        misses += 1
+        continue
       }
 
       let dayRange = Period.day.range(dayStart)
       let history = archive.read(dayRange)
       skippedTotal += history.skipped
-      failures.append(contentsOf: history.failures)
+      for f in history.failures where seenFailures.insert(f).inserted {
+        failures.append(f)
+      }
       let daySummary = Summary(history.rows, rulesText: rulesText)
       let entry = DailySummaryEntry(
         dayKey: dayKey,

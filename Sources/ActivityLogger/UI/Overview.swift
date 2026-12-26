@@ -14,6 +14,7 @@ struct Overview: View {
   @State private var showAllFocusBlocks = false
   @State private var polishedBrief = ""
   @State private var polishingBrief = false
+  @State private var polishTask: Task<Void, Never>?
   @State private var copiedBrief = false
 
   private static let pineJade = Color(red: 0.118, green: 0.549, blue: 0.463)
@@ -253,8 +254,9 @@ struct Overview: View {
         if Report.available {
           Button(polishingBrief ? "生成中…" : "本机润色") {
             polishingBrief = true
-            Task { @MainActor in
-              if let text = try? await brief.polishWithLocalModel() {
+            polishTask?.cancel()
+            polishTask = Task { @MainActor in
+              if let text = try? await brief.polishWithLocalModel(), !Task.isCancelled {
                 polishedBrief = text
               }
               polishingBrief = false
@@ -289,6 +291,14 @@ struct Overview: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(Self.pineJade.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Self.pineJade.opacity(0.22)))
+    .onChange(of: brief.weekKey) { _, _ in
+      polishTask?.cancel()
+      polishedBrief = ""
+      polishingBrief = false
+    }
+    .onDisappear {
+      polishTask?.cancel()
+    }
   }
 
   private func formatFocusRange(_ block: FocusBlock) -> String {
@@ -395,10 +405,14 @@ struct Overview: View {
     _ title: String, _ value: String, _ caption: String, _ icon: String, _ color: Color
   ) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label(title, systemImage: icon).foregroundStyle(color).font(.callout.weight(.medium))
+      Label(title, systemImage: icon)
+        .foregroundStyle(color)
+        .font(.callout.weight(.medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
       Text(value).font(.title2.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.55)
-      Text(caption).font(.caption).foregroundStyle(.secondary)
-    }.frame(maxWidth: .infinity, alignment: .leading)
+      Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .padding(14)
       .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
       .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.secondary.opacity(0.13)))

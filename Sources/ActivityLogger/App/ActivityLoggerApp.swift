@@ -28,6 +28,16 @@ struct ActivityLoggerApp: App {
           : "rectangle.and.pencil.and.ellipsis"
       )
       .foregroundStyle(storage.overLimit ? Color.red : Color.primary)
+      .onReceive(NotificationCenter.default.publisher(for: .activityLoggerOpenDashboard)) { _ in
+        openWindow(id: "activity")
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+          if let win = NSApp.windows.first(where: { $0.title == "活动中心" }) {
+            win.makeKeyAndOrderFront(nil)
+          }
+          NSApp.activate(ignoringOtherApps: true)
+        }
+      }
     }
     .menuBarExtraStyle(.window)
 
@@ -44,10 +54,6 @@ struct ActivityLoggerApp: App {
     .handlesExternalEvents(matching: Set(["dashboard", "open"]))
     .defaultSize(width: 1000, height: 720)
     .windowResizability(.contentMinSize)
-    .onChange(of: appDelegate.openRequest) { _, _ in
-      openWindow(id: "activity")
-      NSApp.activate(ignoringOtherApps: true)
-    }
 
     SwiftUI.Settings {
       SettingsView()
@@ -59,13 +65,21 @@ struct ActivityLoggerApp: App {
   }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
-  @Published var openRequest = 0
+extension Notification.Name {
+  static let activityLoggerOpenDashboard = Notification.Name("com.local.activitylogger.openDashboard")
+}
 
+final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
   private var lastHandledURL: (url: String, at: Date)?
 
+  private func requestOpenDashboard() {
+    DispatchQueue.main.async {
+      NotificationCenter.default.post(name: .activityLoggerOpenDashboard, object: nil)
+    }
+  }
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    openRequest += 1
+    requestOpenDashboard()
     return false
   }
 
@@ -86,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     guard let command = ActivityURLCommand.parse(url) else { return }
     switch command {
     case .openDashboard:
-      openRequest += 1
+      requestOpenDashboard()
     case .logProject(let project, let minutes, let note):
       if let event = try? LogProjectTimeIntent.makeEvent(
         project: project, minutes: minutes, note: note)
@@ -99,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
   }
 
   func applicationWillFinishLaunching(_ notification: Notification) {
+    Settings.shared.applyAppearance()
     installURLEventHandler()
   }
 
@@ -108,9 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     installURLEventHandler()
     Bootstrap.start()
     if !UserDefaults.standard.bool(forKey: "didPresentActivityCenterV2") {
-      DispatchQueue.main.async {
-        self.openRequest += 1
-      }
+      requestOpenDashboard()
     }
   }
 

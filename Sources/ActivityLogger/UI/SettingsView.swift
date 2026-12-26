@@ -83,13 +83,17 @@ private struct GeneralSettingsTab: View {
       }
 
       Section("备份、恢复与迁移") {
-        HStack {
-          Button("导出加密备份…") { exportBackup() }
-          Button("导入加密备份…") { importBackup() }
-          Button("迁移旧版 JSONL") { migrateLegacy() }
-          Button("重建统计缓存") {
-            LogWriter.shared.clearDailyIndex {
-              backupMessage = "已清除加密每日聚合缓存，下次查看年度/长周期统计时自动重建。"
+        VStack(alignment: .leading, spacing: 8) {
+          HStack(spacing: 8) {
+            Button("导出加密备份…") { exportBackup() }
+            Button("导入加密备份…") { importBackup() }
+          }
+          HStack(spacing: 8) {
+            Button("迁移旧版 JSONL") { migrateLegacy() }
+            Button("重建统计缓存") {
+              LogWriter.shared.clearDailyIndex {
+                backupMessage = "已清除加密每日聚合缓存，下次查看年度/长周期统计时自动重建。"
+              }
             }
           }
         }
@@ -102,12 +106,13 @@ private struct GeneralSettingsTab: View {
         } else if Settings.needsBackupReminder(
           lastBackup: settings.lastBackupDate, hasLogs: storage.totalBytes > 0)
         {
-          Label(
-            settings.lastBackupDate == nil
-              ? "尚未导出过加密备份。建议定期导出 .albak，以防换机或重装导致密钥丢失。"
-              : "距离上次加密备份已超过 30 天（上次：\(settings.lastBackupDate!.dayKey)），建议重新导出。",
-            systemImage: "exclamationmark.circle"
-          )
+          let reminderText: String = {
+            if let last = settings.lastBackupDate {
+              return "距离上次加密备份已超过 30 天（上次：\(last.dayKey)），建议重新导出。"
+            }
+            return "尚未导出过加密备份。建议定期导出 .albak，以防换机或重装导致密钥丢失。"
+          }()
+          Label(reminderText, systemImage: "exclamationmark.circle")
           .font(.caption)
           .foregroundStyle(.orange)
           .fixedSize(horizontal: false, vertical: true)
@@ -176,9 +181,13 @@ private struct GeneralSettingsTab: View {
     stack.spacing = 6
     stack.frame = NSRect(x: 0, y: 0, width: 260, height: confirm ? 54 : 24)
     let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+    field.translatesAutoresizingMaskIntoConstraints = false
+    field.widthAnchor.constraint(equalToConstant: 260).isActive = true
     field.placeholderString = "至少 6 位口令"
     stack.addArrangedSubview(field)
     let confirmField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+    confirmField.translatesAutoresizingMaskIntoConstraints = false
+    confirmField.widthAnchor.constraint(equalToConstant: 260).isActive = true
     confirmField.placeholderString = "再次输入口令"
     if confirm { stack.addArrangedSubview(confirmField) }
     alert.accessoryView = stack
@@ -288,6 +297,7 @@ private struct GeneralSettingsTab: View {
         moved += 1
       }
     }
+    LogWriter.shared.clearDailyIndex()
     storage.rescan()
     StatsStore.shared.restore(force: true)
     backupMessage = "已将 \(moved) 个旧日志文件移到废纸篓。"
@@ -295,7 +305,8 @@ private struct GeneralSettingsTab: View {
 
   private func openFolder() {
     let url = URL(fileURLWithPath: settings.logDirectory, isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    try? FileManager.default.createDirectory(
+      at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     NSWorkspace.shared.open(url)
   }
 }
@@ -404,6 +415,8 @@ private struct ActivitySuiteStripView: View {
     let mineralColor: Color
   }
 
+  @State private var resolvedApps: [String: (url: URL, icon: NSImage)] = [:]
+
   private let members: [Member] = [
     .init(id: "clipstack", name: "ClipStack", symbol: "doc.on.clipboard", mineralColor: Color(red: 0.114, green: 0.435, blue: 0.886)),
     .init(id: "calendartodo", name: "CalendarTodo", symbol: "calendar", mineralColor: Color(red: 0.875, green: 0.420, blue: 0.153)),
@@ -415,12 +428,10 @@ private struct ActivitySuiteStripView: View {
     HStack(spacing: 8) {
       ForEach(members) { m in
         let isSelf = m.id == "activitylogger"
-        let appURL = URL(string: "\(m.id)://").flatMap {
-          NSWorkspace.shared.urlForApplication(toOpen: $0)
-        }
-        let installed = isSelf || appURL != nil
+        let resolved = resolvedApps[m.id]
+        let installed = isSelf || resolved != nil
         Button {
-          if let url = appURL, !isSelf {
+          if let url = resolved?.url, !isSelf {
             NSWorkspace.shared.openApplication(
               at: url, configuration: NSWorkspace.OpenConfiguration())
           } else if !installed,
@@ -430,8 +441,8 @@ private struct ActivitySuiteStripView: View {
           }
         } label: {
           VStack(spacing: 4) {
-            if let appURL {
-              Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+            if let icon = resolved?.icon {
+              Image(nsImage: icon)
                 .resizable()
                 .frame(width: 24, height: 24)
             } else {
@@ -472,5 +483,16 @@ private struct ActivitySuiteStripView: View {
       }
     }
     .padding(.vertical, 2)
+    .onAppear(perform: refreshResolvedApps)
+  }
+
+  private func refreshResolvedApps() {
+    var next: [String: (url: URL, icon: NSImage)] = [:]
+    for m in members {
+      if let url = URL(string: "\(m.id)://").flatMap({ NSWorkspace.shared.urlForApplication(toOpen: $0) }) {
+        next[m.id] = (url, NSWorkspace.shared.icon(forFile: url.path))
+      }
+    }
+    resolvedApps = next
   }
 }

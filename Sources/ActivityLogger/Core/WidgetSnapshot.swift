@@ -46,7 +46,7 @@ struct WidgetSnapshot: Codable, Equatable {
       return DayPoint(day: day.dayKey, operations: t.operations, activeSeconds: t.active)
     }
     let cats = summary7d.rankedCategories.prefix(3).map { name in
-      let t = summary7d.categories[name]!
+      let t = summary7d.categories[name] ?? Totals()
       return CategoryStat(name: name, operations: t.operations, activeSeconds: t.active)
     }
     let hourly = (0..<24).map { h in

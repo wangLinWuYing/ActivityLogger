@@ -36,13 +36,13 @@ struct Report {
       parts.append(rhythm + "。")
     }
     let cats = summary.rankedCategories.prefix(6).map { name in
-      let stats = summary.categories[name]!
+      let stats = summary.categories[name] ?? Totals()
       return "\(name) · \(stats.operations) 次"
         + (stats.active > 0 ? " · 活跃约 \(durationText(stats.active))" : "")
     }
     if !cats.isEmpty { parts.append("应用分类\n" + cats.joined(separator: "\n")) }
     let apps = summary.rankedApps.prefix(8).map { name in
-      let stats = summary.apps[name]!
+      let stats = summary.apps[name] ?? Totals()
       return "\(name.prefix(60)) · \(stats.operations) 次"
         + (stats.active > 0 ? " · 活跃约 \(durationText(stats.active))" : "")
     }
@@ -143,7 +143,7 @@ enum MarkdownReport {
         "| --- | ---: | ---: |",
       ]
       for name in cats {
-        let s = report.summary.categories[name]!
+        let s = report.summary.categories[name] ?? Totals()
         let activeText = s.active > 0 ? durationText(s.active) : "—"
         lines.append("| \(name) | \(s.operations) | \(activeText) |")
       }
@@ -159,7 +159,7 @@ enum MarkdownReport {
         "| --- | ---: | ---: |",
       ]
       for name in apps {
-        let s = report.summary.apps[name]!
+        let s = report.summary.apps[name] ?? Totals()
         let safe = name.replacingOccurrences(of: "|", with: "\\|")
         let activeText = s.active > 0 ? durationText(s.active) : "—"
         lines.append("| \(safe) | \(s.operations) | \(activeText) |")
