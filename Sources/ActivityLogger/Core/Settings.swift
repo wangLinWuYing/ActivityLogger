@@ -174,12 +174,13 @@ final class Settings: ObservableObject {
 
   private init() {
     let d = UserDefaults.standard
-    // 首次启动的默认值
+    // 首次启动的默认值：默认启用免高危权限的前台时长估算，按键与双击统计作为可选进阶项
     d.register(defaults: [
       Keys.thresholdMB: 30.0,
-      Keys.recordMouse: true,
+      Keys.recordDuration: true,
+      Keys.recordMouse: false,
       Keys.recordCopy: true,
-      Keys.recordTyping: true,
+      Keys.recordTyping: false,
       Keys.idleFlushSeconds: 2.5,
       Keys.ignoredAppsText: "1Password\nBitwarden\n钥匙串\n密码\nPasswords\nKeychain",
       Keys.categoryRulesText: Self.defaultCategoryRules,

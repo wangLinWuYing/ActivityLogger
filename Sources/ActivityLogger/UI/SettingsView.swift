@@ -59,16 +59,16 @@ private struct GeneralSettingsTab: View {
         }
       }
 
-      Section("记录内容开关") {
-        Toggle("鼠标双击次数", isOn: $settings.recordMouse)
-        Toggle("剪贴板变化次数（来源为估计）", isOn: $settings.recordCopy)
-        Toggle("按键次数和输入段数（不保存原文）", isOn: $settings.recordTyping)
+      Section("免高危权限 · 轻量时间账本（推荐默认开启）") {
+        Toggle("记录前台应用活跃与专注时长", isOn: $settings.recordDuration)
+        Text("仅记录前台应用切换与空闲间隔，不需要输入监控或辅助功能权限。暂停与休眠期间不补记。")
+          .font(.caption).foregroundStyle(.secondary)
       }
 
-      Section("时间统计") {
-        Toggle("估算前台应用活跃和空闲时长", isOn: $settings.recordDuration)
-        Text("每 15 秒采样，连续 5 分钟无操作后计为空闲。暂停和休眠期间不补记。")
-          .font(.caption).foregroundStyle(.secondary)
+      Section("进阶操作统计（可选，需辅助功能 / 输入监控）") {
+        Toggle("鼠标双击次数", isOn: $settings.recordMouse)
+        Toggle("剪贴板变化次数（仅计次数，不读原文）", isOn: $settings.recordCopy)
+        Toggle("按键次数与输入段数（不保存具体字符）", isOn: $settings.recordTyping)
       }
 
       Section("打字断句") {
@@ -418,10 +418,11 @@ private struct ActivitySuiteStripView: View {
   @State private var resolvedApps: [String: (url: URL, icon: NSImage)] = [:]
 
   private let members: [Member] = [
+    .init(id: "suworkbench", name: "工作台", symbol: "square.grid.2x2", mineralColor: Color(red: 0.169, green: 0.357, blue: 0.471)),
     .init(id: "clipstack", name: "ClipStack", symbol: "doc.on.clipboard", mineralColor: Color(red: 0.114, green: 0.435, blue: 0.886)),
     .init(id: "calendartodo", name: "CalendarTodo", symbol: "calendar", mineralColor: Color(red: 0.875, green: 0.420, blue: 0.153)),
     .init(id: "markwrite", name: "MarkWrite", symbol: "doc.text", mineralColor: Color(red: 0.784, green: 0.235, blue: 0.180)),
-    .init(id: "activitylogger", name: "ActivityLogger", symbol: "chart.bar.xaxis", mineralColor: Color(red: 0.118, green: 0.549, blue: 0.463)),
+    .init(id: "activitylogger", name: "素时账本", symbol: "chart.bar.xaxis", mineralColor: Color(red: 0.118, green: 0.549, blue: 0.463)),
   ]
 
   var body: some View {

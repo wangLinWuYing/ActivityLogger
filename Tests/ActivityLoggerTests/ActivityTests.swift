@@ -698,4 +698,21 @@ extension ActivityTests {
     print(String(format: "PERF_AL | parse50k=%.2fms | summary20k=%.2fms | csv20k=%.2fms | import1500=%.2fms",
                  parseMs, summaryMs, csvMs, importMs))
   }
+
+  func testWeeklyPostcardRendererProducesValidPNG() throws {
+    let spec = WeeklyBrief.lastCompletedWeek(relativeTo: now)
+    let sampleRows = [
+      Activity(date: spec.current.start.addingTimeInterval(3600), kind: .active, app: "MarkWrite", keys: 0, seconds: 1800, project: "", note: ""),
+      Activity(date: spec.current.start.addingTimeInterval(5400), kind: .active, app: "MarkWrite", keys: 0, seconds: 1800, project: "", note: ""),
+      Activity(date: spec.current.start.addingTimeInterval(7200), kind: .copy, app: "MarkWrite", keys: 0, seconds: 0, project: "", note: ""),
+    ]
+    let brief = WeeklyBrief.build(rows: sampleRows, rulesText: Settings.defaultCategoryRules, relativeTo: now)
+    let pngData = try XCTUnwrap(WeeklyPostcardRenderer.renderPNG(brief: brief))
+    XCTAssertGreaterThan(pngData.count, 4096)
+    // Verify PNG magic signature
+    XCTAssertEqual([UInt8](pngData.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
+    let img = try XCTUnwrap(NSImage(data: pngData))
+    XCTAssertEqual(Int(img.size.width), 1080)
+    XCTAssertEqual(Int(img.size.height), 1350)
+  }
 }

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 #if canImport(FoundationModels)
@@ -105,5 +106,167 @@ struct WeeklyBrief: Equatable {
       }
     #endif
     throw CocoaError(.featureUnsupported)
+  }
+}
+
+/// 将脱敏后的周度节奏回顾渲染为素瓷 + 松烟青东方美学明信片 PNG（1080×1350），便于分享至朋友圈或小红书。
+enum WeeklyPostcardRenderer {
+  static func renderPNG(brief: WeeklyBrief) -> Data? {
+    let width = 1080
+    let height = 1350
+    guard let rep = NSBitmapImageRep(
+      bitmapDataPlanes: nil,
+      pixelsWide: width,
+      pixelsHigh: height,
+      bitsPerSample: 8,
+      samplesPerPixel: 4,
+      hasAlpha: true,
+      isPlanar: false,
+      colorSpaceName: .deviceRGB,
+      bytesPerRow: 0,
+      bitsPerPixel: 0
+    ) else { return nil }
+    rep.size = NSSize(width: width, height: height)
+
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+    NSGraphicsContext.current = ctx
+    let cg = ctx.cgContext
+
+    let porcelain = NSColor(calibratedRed: 0.969, green: 0.961, blue: 0.941, alpha: 1)
+    let surface = NSColor(calibratedRed: 0.937, green: 0.925, blue: 0.894, alpha: 1)
+    let ink = NSColor(calibratedRed: 0.106, green: 0.110, blue: 0.118, alpha: 1)
+    let inkSecondary = NSColor(calibratedRed: 0.361, green: 0.369, blue: 0.392, alpha: 1)
+    let pineJade = NSColor(calibratedRed: 0.118, green: 0.549, blue: 0.463, alpha: 1)
+    let hairline = NSColor(calibratedRed: 0.106, green: 0.110, blue: 0.118, alpha: 0.10)
+
+    // 1. Porcelain canvas
+    porcelain.setFill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
+
+    // 2. Crisp editorial border frame
+    let frameRect = NSRect(x: 56, y: 56, width: width - 112, height: height - 112)
+    let framePath = NSBezierPath(roundedRect: frameRect, xRadius: 28, yRadius: 28)
+    NSColor.white.withAlphaComponent(0.75).setFill()
+    framePath.fill()
+    hairline.setStroke()
+    framePath.lineWidth = 2
+    framePath.stroke()
+
+    // Helper: draw text using top-down y coordinate
+    func drawText(
+      _ text: String, x: CGFloat, topY: CGFloat, maxWidth: CGFloat, font: NSFont, color: NSColor
+    ) {
+      let attrs: [NSAttributedString.Key: Any] = [
+        .font: font,
+        .foregroundColor: color,
+      ]
+      let ns = NSString(string: text)
+      let bounds = ns.boundingRect(
+        with: NSSize(width: maxWidth, height: 400),
+        options: [.usesLineFragmentOrigin, .usesFontLeading],
+        attributes: attrs
+      )
+      let rect = NSRect(x: x, y: CGFloat(height) - topY - ceil(bounds.height), width: maxWidth, height: ceil(bounds.height))
+      ns.draw(in: rect, withAttributes: attrs)
+    }
+
+    // 3. Brand seal & title
+    let dotRect = NSRect(x: 112, y: CGFloat(height) - 140, width: 16, height: 16)
+    pineJade.setFill()
+    NSBezierPath(ovalIn: dotRect).fill()
+
+    drawText(
+      "素序 · 素时账本",
+      x: 140, topY: 120, maxWidth: 600,
+      font: NSFont.systemFont(ofSize: 24, weight: .medium),
+      color: pineJade
+    )
+
+    let serifTitle = NSFont(name: "Songti SC", size: 64) ?? NSFont.systemFont(ofSize: 56, weight: .semibold)
+    drawText(
+      "一周专注足迹",
+      x: 112, topY: 196, maxWidth: 840,
+      font: serifTitle,
+      color: ink
+    )
+    drawText(
+      brief.period.title,
+      x: 112, topY: 288, maxWidth: 840,
+      font: NSFont.monospacedDigitSystemFont(ofSize: 26, weight: .regular),
+      color: inkSecondary
+    )
+
+    // Divider line
+    cg.saveGState()
+    hairline.setFill()
+    NSRect(x: 112, y: CGFloat(height) - 356, width: CGFloat(width - 224), height: 2).fill()
+    cg.restoreGState()
+
+    // 4. Primary stat block
+    let primaryMetricValue = brief.activeSeconds > 0
+      ? durationText(brief.activeSeconds)
+      : (brief.focusSeconds > 0 ? durationText(brief.focusSeconds) : "\(brief.operations) 次")
+    let primaryMetricLabel = brief.activeSeconds > 0
+      ? "本周活跃时长"
+      : (brief.focusSeconds > 0 ? "累计深度专注" : "记录操作次数")
+
+    drawText(
+      primaryMetricLabel,
+      x: 112, topY: 398, maxWidth: 500,
+      font: NSFont.systemFont(ofSize: 24, weight: .medium),
+      color: inkSecondary
+    )
+    drawText(
+      primaryMetricValue,
+      x: 112, topY: 444, maxWidth: 840,
+      font: NSFont.monospacedDigitSystemFont(ofSize: 84, weight: .semibold),
+      color: ink
+    )
+
+    // 5. Three quiet summary rows inside a warm porcelain surface card
+    let cardRect = NSRect(x: 112, y: CGFloat(height) - 960, width: CGFloat(width - 224), height: 356)
+    let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: 20, yRadius: 20)
+    surface.setFill()
+    cardPath.fill()
+
+    let rows: [(String, String)] = [
+      ("深度专注块", brief.focusBlockCount > 0 ? "\(brief.focusBlockCount) 段 · \(durationText(brief.focusSeconds))" : "保持平和节奏"),
+      ("主要投入领域", brief.topCategory ?? "自由探索"),
+      ("最常陪伴应用", brief.topApp ?? "本机记录"),
+      ("灵感峰值时段", brief.peakHour.map { String(format: "%02d:00 – %02d:00", $0, ($0 + 1) % 24) } ?? "全天均衡"),
+    ]
+    for (idx, row) in rows.enumerated() {
+      let rowTop = 640 + CGFloat(idx) * 76
+      drawText(
+        row.0,
+        x: 152, topY: rowTop, maxWidth: 320,
+        font: NSFont.systemFont(ofSize: 24, weight: .regular),
+        color: inkSecondary
+      )
+      drawText(
+        row.1,
+        x: 472, topY: rowTop, maxWidth: 460,
+        font: NSFont.monospacedDigitSystemFont(ofSize: 26, weight: .semibold),
+        color: ink
+      )
+    }
+
+    // 6. Footer privacy seal
+    drawText(
+      "所有统计仅在你的电脑本地完成，绝不上传原文与隐私记录。",
+      x: 112, topY: 1140, maxWidth: 840,
+      font: NSFont.systemFont(ofSize: 22, weight: .regular),
+      color: inkSecondary
+    )
+    drawText(
+      "SuSuite · 开源永久免费 · \(brief.weekKey)",
+      x: 112, topY: 1188, maxWidth: 840,
+      font: NSFont.monospacedDigitSystemFont(ofSize: 20, weight: .medium),
+      color: pineJade
+    )
+
+    return rep.representation(using: .png, properties: [:])
   }
 }

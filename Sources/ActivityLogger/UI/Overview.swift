@@ -1,6 +1,7 @@
 import AppKit
 import Charts
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct Overview: View {
   let report: Report
@@ -237,6 +238,15 @@ struct Overview: View {
     }.background(Color(nsColor: .windowBackgroundColor))
   }
 
+  private func exportPostcard(_ brief: WeeklyBrief) {
+    guard let data = WeeklyPostcardRenderer.renderPNG(brief: brief) else { return }
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.png]
+    panel.nameFieldStringValue = "素时周报-\(brief.weekKey).png"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    try? data.write(to: url, options: .atomic)
+  }
+
   private func weeklyBriefCard(_ brief: WeeklyBrief) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {
@@ -249,6 +259,11 @@ struct Overview: View {
           NSPasteboard.general.setString(brief.markdown, forType: .string)
           copiedBrief = true
           DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copiedBrief = false }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        Button("导出周报明信片") {
+          exportPostcard(brief)
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
