@@ -109,6 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
           if ok { StatsStore.shared.restore(force: true) }
         }
       }
+    case .applyPreset(let mode):
+      SuiteEventReceiver.applyScenePreset(mode, broadcast: true)
     }
   }
 

@@ -5,6 +5,7 @@ import Foundation
 enum ActivityURLCommand: Equatable {
   case openDashboard
   case logProject(project: String, minutes: Int, note: String?)
+  case applyPreset(mode: String)
 
   static func parse(_ url: URL) -> ActivityURLCommand? {
     guard url.scheme?.lowercased() == "activitylogger" else { return nil }
@@ -31,6 +32,11 @@ enum ActivityURLCommand: Equatable {
       let minutes = max(0, min(1440, rawMinutes))
       let note = query["note"]?.trimmingCharacters(in: .whitespacesAndNewlines)
       return .logProject(project: project, minutes: minutes, note: (note?.isEmpty == false) ? note : nil)
+    case "preset":
+      guard let mode = query["mode"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+        ["writer", "office", "quiet"].contains(mode)
+      else { return nil }
+      return .applyPreset(mode: mode)
     default:
       return nil
     }
@@ -45,6 +51,27 @@ final class SuiteEventReceiver {
     static let focusEnded = Notification.Name("com.wanglinwuying.suite.focus.ended")
     static let writingMilestone = Notification.Name("com.wanglinwuying.suite.writing.milestone")
     static let appearanceChanged = Notification.Name("com.wanglinwuying.suite.appearance.changed")
+    static let presetApplied = Notification.Name("com.wanglinwuying.suite.preset.applied")
+  }
+
+  static func applyScenePreset(_ mode: String, broadcast: Bool = false) {
+    let normalized = mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    switch normalized {
+    case "writer", "office":
+      Settings.shared.acceptSuiteEvents = true
+    case "quiet":
+      Settings.shared.acceptSuiteEvents = false
+    default:
+      return
+    }
+    if broadcast, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+      DistributedNotificationCenter.default().postNotificationName(
+        EventName.presetApplied,
+        object: nil,
+        userInfo: ["mode": normalized, "source": "ActivityLogger"],
+        deliverImmediately: true
+      )
+    }
   }
 
   static func postAppearanceChanged(mode: String) {
@@ -87,7 +114,13 @@ final class SuiteEventReceiver {
       Settings.shared.applyRemoteAppearance(mode)
     }
 
-    observers = [focusObs, writingObs, appearanceObs]
+    let presetObs = dnc.addObserver(forName: EventName.presetApplied, object: nil, queue: .main) { note in
+      if let source = note.userInfo?["source"] as? String, source == "ActivityLogger" { return }
+      guard let mode = note.userInfo?["mode"] as? String else { return }
+      Self.applyScenePreset(mode, broadcast: false)
+    }
+
+    observers = [focusObs, writingObs, appearanceObs, presetObs]
   }
 
   static func event(fromFocusUserInfo userInfo: [AnyHashable: Any]?, date: Date = Date()) -> LogEvent? {

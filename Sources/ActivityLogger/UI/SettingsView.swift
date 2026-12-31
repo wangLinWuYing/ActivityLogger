@@ -164,6 +164,21 @@ private struct GeneralSettingsTab: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+          Text("一键场景套餐：").font(.caption).foregroundStyle(.secondary)
+          Button("写作者套餐") {
+            SuiteEventReceiver.applyScenePreset("writer", broadcast: true)
+          }
+          .controlSize(.small)
+          Button("上班族套餐") {
+            SuiteEventReceiver.applyScenePreset("office", broadcast: true)
+          }
+          .controlSize(.small)
+          Button("安静单品") {
+            SuiteEventReceiver.applyScenePreset("quiet", broadcast: true)
+          }
+          .controlSize(.small)
+        }
       }
 
       Section("温和周复盘（可选 · 默认关闭）") {

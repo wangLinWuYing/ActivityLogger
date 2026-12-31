@@ -731,4 +731,18 @@ extension ActivityTests {
     XCTAssertTrue(reqText.contains("MarkWrite"))
     XCTAssertFalse(reqText.contains("私密"))
   }
+
+  func testScenePresetURLAndApplication() {
+    XCTAssertEqual(
+      ActivityURLCommand.parse(URL(string: "activitylogger://preset?mode=writer")!),
+      .applyPreset(mode: "writer")
+    )
+    XCTAssertNil(ActivityURLCommand.parse(URL(string: "activitylogger://preset?mode=unknown")!))
+    let prev = Settings.shared.acceptSuiteEvents
+    defer { Settings.shared.acceptSuiteEvents = prev }
+    SuiteEventReceiver.applyScenePreset("quiet", broadcast: false)
+    XCTAssertFalse(Settings.shared.acceptSuiteEvents)
+    SuiteEventReceiver.applyScenePreset("writer", broadcast: false)
+    XCTAssertTrue(Settings.shared.acceptSuiteEvents)
+  }
 }
