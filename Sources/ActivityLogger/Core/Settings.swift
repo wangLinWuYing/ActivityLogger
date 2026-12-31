@@ -104,6 +104,9 @@ final class Settings: ObservableObject {
     get { lastBackupTimestamp > 0 ? Date(timeIntervalSince1970: lastBackupTimestamp) : nil }
     set { lastBackupTimestamp = newValue?.timeIntervalSince1970 ?? 0 }
   }
+  /// 当前从素序工作台（Personal Workbench）同步过来的活动项目名（仅内存态，不落盘）
+  @Published var activeSuiteProjectName: String = ""
+
   /// 是否导出只读聚合快照（widget-snapshot.json，供小组件/快捷指令/外部工具读取，默认关闭）
   @Published var exportWidgetSnapshot: Bool {
     didSet {

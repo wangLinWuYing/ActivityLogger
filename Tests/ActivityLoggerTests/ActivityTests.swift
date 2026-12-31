@@ -806,4 +806,29 @@ extension ActivityTests {
     XCTAssertFalse(chatBrief.contains("##"))
     XCTAssertFalse(chatBrief.contains("**"))
   }
+
+  func testSuiteProjectActivatedParsingAndFocusFallback() throws {
+    XCTAssertEqual(
+      SuiteEventReceiver.projectName(fromActivatedUserInfo: [
+        "projectName": "  素序生态  ",
+        "source": "PersonalWorkbench",
+      ]),
+      "素序生态"
+    )
+    XCTAssertNil(SuiteEventReceiver.projectName(fromActivatedUserInfo: ["projectName": "   "]))
+
+    let event = try XCTUnwrap(
+      SuiteEventReceiver.event(
+        fromFocusUserInfo: [
+          "project": "",
+          "elapsedSeconds": 1500,
+          "completed": true,
+          "source": "CalendarTodo",
+        ],
+        fallbackProject: "素序生态"
+      )
+    )
+    XCTAssertEqual(event.project, "素序生态")
+    XCTAssertEqual(event.seconds, 1500)
+  }
 }

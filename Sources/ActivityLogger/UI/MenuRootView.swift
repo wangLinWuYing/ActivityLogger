@@ -49,6 +49,40 @@ struct MenuRootView: View {
         permissionBanner
       }
 
+      if !settings.activeSuiteProjectName.isEmpty {
+        HStack(spacing: 6) {
+          Image(systemName: "folder.fill")
+            .font(.caption2)
+            .foregroundStyle(Self.pineJade)
+          Text("工作台项目：\(settings.activeSuiteProjectName)")
+            .font(.caption)
+            .lineLimit(1)
+          Spacer()
+          Button {
+            quickProject = settings.activeSuiteProjectName
+            showQuickNote = true
+          } label: {
+            Text("记一笔")
+              .font(.caption2.weight(.medium))
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.mini)
+          Button {
+            settings.activeSuiteProjectName = ""
+          } label: {
+            Image(systemName: "xmark")
+              .font(.system(size: 9, weight: .semibold))
+              .foregroundStyle(.secondary)
+          }
+          .buttonStyle(.plain)
+          .help("清除当前项目上下文")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Self.pineJade.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+      }
+
       Divider()
 
       HStack {
@@ -172,6 +206,13 @@ struct MenuRootView: View {
           }
         }
         .padding(.top, 4)
+      }
+      .onChange(of: showQuickNote) { _, expanded in
+        if expanded && quickProject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          && !settings.activeSuiteProjectName.isEmpty
+        {
+          quickProject = settings.activeSuiteProjectName
+        }
       }
 
       Divider()

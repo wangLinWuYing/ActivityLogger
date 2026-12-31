@@ -48,6 +48,7 @@ final class SuiteEventReceiver {
   static let shared = SuiteEventReceiver()
 
   enum EventName {
+    static let projectActivated = Notification.Name("com.wanglinwuying.suite.project.activated")
     static let focusEnded = Notification.Name("com.wanglinwuying.suite.focus.ended")
     static let writingMilestone = Notification.Name("com.wanglinwuying.suite.writing.milestone")
     static let appearanceChanged = Notification.Name("com.wanglinwuying.suite.appearance.changed")
@@ -92,9 +93,19 @@ final class SuiteEventReceiver {
     guard observers.isEmpty else { return }
     let dnc = DistributedNotificationCenter.default()
 
+    let projectObs = dnc.addObserver(forName: EventName.projectActivated, object: nil, queue: .main) { note in
+      guard Settings.shared.acceptSuiteEvents else { return }
+      if let name = Self.projectName(fromActivatedUserInfo: note.userInfo) {
+        Settings.shared.activeSuiteProjectName = name
+      }
+    }
+
     let focusObs = dnc.addObserver(forName: EventName.focusEnded, object: nil, queue: .main) { note in
       guard Settings.shared.acceptSuiteEvents, !Settings.shared.isPaused else { return }
-      guard let event = Self.event(fromFocusUserInfo: note.userInfo) else { return }
+      guard let event = Self.event(
+        fromFocusUserInfo: note.userInfo,
+        fallbackProject: Settings.shared.activeSuiteProjectName
+      ) else { return }
       LogWriter.shared.append(event) { ok in
         if ok { StatsStore.shared.restore(force: true) }
       }
@@ -120,10 +131,21 @@ final class SuiteEventReceiver {
       Self.applyScenePreset(mode, broadcast: false)
     }
 
-    observers = [focusObs, writingObs, appearanceObs, presetObs]
+    observers = [projectObs, focusObs, writingObs, appearanceObs, presetObs]
   }
 
-  static func event(fromFocusUserInfo userInfo: [AnyHashable: Any]?, date: Date = Date()) -> LogEvent? {
+  static func projectName(fromActivatedUserInfo userInfo: [AnyHashable: Any]?) -> String? {
+    guard let raw = userInfo?["projectName"] as? String else { return nil }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    return String(trimmed.prefix(80))
+  }
+
+  static func event(
+    fromFocusUserInfo userInfo: [AnyHashable: Any]?,
+    fallbackProject: String? = nil,
+    date: Date = Date()
+  ) -> LogEvent? {
     guard let userInfo else { return nil }
     let completed = (userInfo["completed"] as? Bool) ?? false
     let elapsedSeconds: Int
@@ -136,7 +158,9 @@ final class SuiteEventReceiver {
     }
     guard completed || elapsedSeconds >= 60 else { return nil }
     let rawProject = (userInfo["project"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let project = rawProject.isEmpty ? "CalendarTodo 专注" : String(rawProject.prefix(80))
+    let cleanFallback = fallbackProject?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let resolvedRaw = !rawProject.isEmpty ? rawProject : cleanFallback
+    let project = resolvedRaw.isEmpty ? "CalendarTodo 专注" : String(resolvedRaw.prefix(80))
     let minutes = max(1, min(1440, Int((Double(elapsedSeconds) / 60.0).rounded())))
     let source = (userInfo["source"] as? String) ?? "CalendarTodo"
     let note = completed ? "[\(source)] 完成专注时段（\(minutes) 分钟）" : "[\(source)] 提前结束专注（\(minutes) 分钟）"
