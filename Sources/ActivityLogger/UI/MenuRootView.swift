@@ -54,9 +54,15 @@ struct MenuRootView: View {
           Image(systemName: "folder.fill")
             .font(.caption2)
             .foregroundStyle(Self.pineJade)
-          Text("工作台项目：\(settings.activeSuiteProjectName)")
-            .font(.caption)
-            .lineLimit(1)
+          Button {
+            SuiteEventReceiver.openWorkbench(projectName: settings.activeSuiteProjectName)
+          } label: {
+            Text("工作台项目：\(settings.activeSuiteProjectName)")
+              .font(.caption)
+              .lineLimit(1)
+          }
+          .buttonStyle(.plain)
+          .help("在素序工作台打开此项目")
           Spacer()
           Button {
             quickProject = settings.activeSuiteProjectName

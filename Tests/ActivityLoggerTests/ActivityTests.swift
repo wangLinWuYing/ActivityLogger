@@ -830,5 +830,20 @@ extension ActivityTests {
     )
     XCTAssertEqual(event.project, "素序生态")
     XCTAssertEqual(event.seconds, 1500)
+
+    // Wave 14: Workbench snapshot hydration & suworkbench:// deep-link builder
+    let snapFile = dir.appendingPathComponent("wb-snap.json")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try #"{"version":1,"updatedAt":1700000000,"activeProjectName":" 潮汐邮局 ","projectCount":3}"#
+      .write(to: snapFile, atomically: true, encoding: .utf8)
+    XCTAssertEqual(SuiteEventReceiver.readWorkbenchActiveProject(from: snapFile), "潮汐邮局")
+    XCTAssertEqual(
+      SuiteEventReceiver.workbenchURL(projectName: "潮汐邮局")?.scheme,
+      "suworkbench"
+    )
+    XCTAssertEqual(
+      SuiteEventReceiver.workbenchURL(projectName: nil)?.absoluteString,
+      "suworkbench://home"
+    )
   }
 }

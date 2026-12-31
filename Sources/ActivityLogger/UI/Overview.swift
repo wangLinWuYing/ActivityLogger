@@ -44,6 +44,8 @@ struct Overview: View {
   let selectDay: (Date) -> Void
   let selectApp: (String) -> Void
   let selectCategory: (String) -> Void
+  var selectProject: (String) -> Void = { _ in }
+  var logActiveProject: (String) -> Void = { _ in }
   @EnvironmentObject var settings: Settings
   @State private var showAllFocusBlocks = false
   @State private var polishedBrief = ""
@@ -309,6 +311,69 @@ struct Overview: View {
               }
             }
           }
+          if !summary.projects.isEmpty || !settings.activeSuiteProjectName.isEmpty {
+            let rankedProjects = summary.projects.sorted { lhs, rhs in
+              lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value
+            }
+            let totalProjectSeconds = max(1, rankedProjects.reduce(0) { $0 + $1.value })
+            let activeName = settings.activeSuiteProjectName.trimmingCharacters(in: .whitespacesAndNewlines)
+            panel("项目投入分布", hint: "汇总专注计时、墨写里程碑与手动记笔 · 点击下钻时间轴") {
+              if !activeName.isEmpty && summary.projects[activeName] == nil {
+                HStack(spacing: 8) {
+                  Image(systemName: "folder.fill")
+                    .font(.caption)
+                    .foregroundStyle(Self.pineJade)
+                  Button(activeName) {
+                    SuiteEventReceiver.openWorkbench(projectName: activeName)
+                  }
+                  .buttonStyle(.plain)
+                  .font(.subheadline.weight(.medium))
+                  Text("当前工作台")
+                    .font(.caption2.weight(.medium))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Self.pineJade.opacity(0.14), in: Capsule())
+                    .foregroundStyle(Self.pineJade)
+                  Spacer()
+                  Button("+ 记一笔") {
+                    logActiveProject(activeName)
+                  }
+                  .buttonStyle(.bordered)
+                  .controlSize(.small)
+                }
+              }
+              ForEach(rankedProjects, id: \.key) { name, seconds in
+                let fraction = min(1.0, max(0.0, Double(seconds) / Double(totalProjectSeconds)))
+                let pct = Int((fraction * 100).rounded())
+                Button {
+                  selectProject(name)
+                } label: {
+                  VStack(spacing: 5) {
+                    HStack(spacing: 6) {
+                      Text(name).lineLimit(1)
+                      if !activeName.isEmpty && name == activeName {
+                        Text("当前工作台")
+                          .font(.caption2.weight(.medium))
+                          .padding(.horizontal, 6)
+                          .padding(.vertical, 2)
+                          .background(Self.pineJade.opacity(0.14), in: Capsule())
+                          .foregroundStyle(Self.pineJade)
+                      }
+                      Spacer()
+                      Text("\(pct)%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                      Text(durationText(seconds)).monospacedDigit()
+                      Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    ProgressView(value: fraction).tint(Self.pineJade)
+                  }
+                  .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+              }
+            }
+          }
           panel("应用排行", hint: (totals.active > 0 ? "按活跃时长" : "按操作量") + " · 点击下钻到时间轴") {
             if summary.apps.isEmpty { Text("暂无应用记录").foregroundStyle(.secondary) }
             ForEach(Array(summary.rankedApps.prefix(10)), id: \.self) { name in
@@ -340,17 +405,6 @@ struct Overview: View {
                 .contentShape(Rectangle())
               }
               .buttonStyle(.plain)
-            }
-          }
-          if !summary.projects.isEmpty {
-            panel("项目用时", hint: "手动填写，独立于活跃估算") {
-              ForEach(summary.projects.keys.sorted(), id: \.self) { name in
-                HStack {
-                  Text(name)
-                  Spacer()
-                  Text(durationText(summary.projects[name] ?? 0)).monospacedDigit()
-                }
-              }
             }
           }
         }

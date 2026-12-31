@@ -60,6 +60,7 @@ final class SuiteEventReceiver {
     switch normalized {
     case "writer", "office":
       Settings.shared.acceptSuiteEvents = true
+      Settings.shared.exportWidgetSnapshot = true
     case "quiet":
       Settings.shared.acceptSuiteEvents = false
     default:
@@ -91,6 +92,11 @@ final class SuiteEventReceiver {
 
   func start() {
     guard observers.isEmpty else { return }
+    if Settings.shared.acceptSuiteEvents {
+      if let hydrated = Self.readWorkbenchActiveProject() {
+        Settings.shared.activeSuiteProjectName = hydrated
+      }
+    }
     let dnc = DistributedNotificationCenter.default()
 
     let projectObs = dnc.addObserver(forName: EventName.projectActivated, object: nil, queue: .main) { note in
@@ -139,6 +145,40 @@ final class SuiteEventReceiver {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
     return String(trimmed.prefix(80))
+  }
+
+  static func readWorkbenchActiveProject(from url: URL? = nil) -> String? {
+    let targetURL: URL = url ?? {
+      let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+      return base.appendingPathComponent("com.wanglinwuying.personal-workbench/widget-snapshot.json")
+    }()
+    guard let data = try? Data(contentsOf: targetURL),
+      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let raw = obj["activeProjectName"] as? String
+    else { return nil }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : String(trimmed.prefix(80))
+  }
+
+  static func workbenchURL(projectName: String?) -> URL? {
+    var comps = URLComponents()
+    comps.scheme = "suworkbench"
+    let clean = projectName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if clean.isEmpty {
+      comps.host = "home"
+    } else {
+      comps.host = "project"
+      comps.queryItems = [URLQueryItem(name: "name", value: clean)]
+    }
+    return comps.url
+  }
+
+  static func openWorkbench(projectName: String?) {
+    guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+      let url = workbenchURL(projectName: projectName)
+    else { return }
+    NSWorkspace.shared.open(url)
   }
 
   static func event(

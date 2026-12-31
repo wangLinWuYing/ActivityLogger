@@ -63,6 +63,7 @@ struct Dashboard: View {
   @State private var data: Snapshot?
   @State private var request = UUID()
   @State private var adding = false
+  @State private var prefilledProject = ""
   @State private var message: String?
   @State private var query = ""
   @State private var kind: ActivityKind?
@@ -173,6 +174,16 @@ struct Dashboard: View {
                 kind = nil
                 categoryFilter = cat
                 tab = .history
+              },
+              selectProject: { proj in
+                query = proj
+                kind = nil
+                categoryFilter = nil
+                tab = .history
+              },
+              logActiveProject: { proj in
+                prefilledProject = proj
+                adding = true
               }
             )
           case .history:
@@ -226,7 +237,12 @@ struct Dashboard: View {
       rulesRefreshTask?.cancel()
     }
     .sheet(isPresented: $adding) {
-      JournalEditor(date: min(Date(), date), recentProjects: StatsStore.shared.recentProjects) { day in
+      JournalEditor(
+        date: min(Date(), date),
+        recentProjects: StatsStore.shared.recentProjects,
+        initialProject: prefilledProject.isEmpty ? settings.activeSuiteProjectName : prefilledProject
+      ) { day in
+        prefilledProject = ""
         date = day
         tab = .history
         query = ""
@@ -394,11 +410,18 @@ private struct JournalEditor: View {
   @State var date: Date
   let recentProjects: [String]
   let saved: (Date) -> Void
-  @State private var project = ""
+  @State private var project: String
   @State private var note = ""
   @State private var minutes = 0
   @State private var status = ""
   @State private var saving = false
+
+  init(date: Date, recentProjects: [String], initialProject: String = "", saved: @escaping (Date) -> Void) {
+    _date = State(initialValue: date)
+    self.recentProjects = recentProjects
+    self.saved = saved
+    _project = State(initialValue: initialProject)
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
