@@ -2,11 +2,12 @@
 
 All notable changes to ActivityLogger are documented in this file.
 
-## [3.5.1] - 2027-01-01 (Upcoming / main)
+## [3.5.1] - 2027-01-01
 ### Added
-- **Workbench Project Context Sync (`project.activated`)**: Receives active project context from Personal Workbench, displays a quiet pill in the menu bar popover, prefills「快速记一笔」, and auto-tags untitled CalendarTodo focus sessions.
+- **Elevated「项目投入分布」Project Ledger Card**: Ranked Pine-Jade share bars with `%` breakdown, active Workbench project badge (clickable to `suworkbench://project`), 1-click Timeline drill-down, and prefilled `+ 记一笔`.
+- **Workbench Project Context Sync (`project.activated` + Cold-Start Hydration)**: Receives active project context from Personal Workbench, displays a clickable quiet pill in the menu bar popover, prefills「快速记一笔」, and auto-tags untitled CalendarTodo focus sessions.
 - **Plain-Chat Weekly Brief (`WeeklyBrief.plainChatText`)**: Zero-Markdown weekly rhythm summary ready to paste into WeChat, WeCom, Feishu, or DingTalk.
-- **Menu Bar Polish**: Added `⌘,` Settings shortcut and explicit `"退出素时账本"` quit item.
+- **Menu Bar Polish**: Added `⌘,` Settings shortcut and explicit `"退出素时账本"` quit item; `writer`/`office` presets auto-enable read-only snapshot export.
 
 ### Fixed
 - **Zero-Permission Heatmap & Charts**: Introduced `OverviewMetricAxis` so 52-week heatmaps, monthly grids, and hourly bar charts plot active focus duration when optional mouse/keyboard trackers are disabled (default mode).
