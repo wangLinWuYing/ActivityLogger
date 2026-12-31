@@ -3,6 +3,39 @@ import Charts
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// 免权限模式下自动以「活跃专注分钟」驱动热力图、趋势图与小时图，避免因默认关闭键鼠统计导致图表空白。
+enum OverviewMetricAxis {
+  static func dayValue(for day: Date, summary: Summary, useDuration: Bool) -> Double {
+    guard let t = summary.days[day] else { return 0 }
+    return useDuration ? Double(t.active) / 60.0 : Double(t.operations)
+  }
+
+  static func hourValue(for hour: Int, summary: Summary, useDuration: Bool) -> Double {
+    guard (0..<24).contains(hour) else { return 0 }
+    let t = summary.hours[hour]
+    return useDuration ? Double(t.active) / 60.0 : Double(t.operations)
+  }
+
+  static func peakHour(summary: Summary, useDuration: Bool) -> Int? {
+    if !useDuration { return summary.peak }
+    var bestH: Int?
+    var bestVal = 0
+    for h in 0..<24 where summary.hours[h].active > bestVal {
+      bestVal = summary.hours[h].active
+      bestH = h
+    }
+    return bestH
+  }
+
+  static func dayCaption(day: Date, summary: Summary, useDuration: Bool) -> String {
+    let t = summary.days[day] ?? Totals()
+    if useDuration {
+      return t.active > 0 ? "\(day.dayKey) · 专注活跃 \(durationText(t.active))" : "\(day.dayKey) · 暂无专注记录"
+    }
+    return "\(day.dayKey) · \(t.operations) 次操作"
+  }
+}
+
 struct Overview: View {
   let report: Report
   let period: Period
@@ -17,6 +50,7 @@ struct Overview: View {
   @State private var polishingBrief = false
   @State private var polishTask: Task<Void, Never>?
   @State private var copiedBrief = false
+  @State private var copiedChatBrief = false
   @State private var hoveredDay: Date?
 
   private static let pineJade = Color(red: 0.118, green: 0.549, blue: 0.463)
@@ -30,6 +64,7 @@ struct Overview: View {
   private var days: [Date] { report.period.days }
   private var goldenHours: GoldenHoursWindow? { GoldenHoursAnalyzer.best2HourWindow(from: summary) }
   private var showGeekMetrics: Bool { settings.recordMouse || settings.recordTyping || settings.recordCopy }
+  private var useDurationAxis: Bool { !showGeekMetrics || (totals.operations == 0 && totals.active > 0) }
 
   var body: some View {
     ScrollView {
@@ -138,25 +173,37 @@ struct Overview: View {
               heatmapLegend
             }
           } else if !isDay {
-            panel("每日操作趋势", hint: "双击、剪贴板变化和输入段数之和") {
+            let maxDayVal = max(1.0, days.map { OverviewMetricAxis.dayValue(for: $0, summary: summary, useDuration: useDurationAxis) }.max() ?? 1.0)
+            panel(
+              useDurationAxis ? "每日专注趋势" : "每日操作趋势",
+              hint: useDurationAxis ? "按每日专注活跃分钟统计" : "双击、剪贴板变化和输入段数之和"
+            ) {
               Chart(days, id: \.self) { day in
                 BarMark(
                   x: .value("日期", day, unit: .day),
-                  y: .value("操作", summary.days[day]?.operations ?? 0)
+                  y: .value(useDurationAxis ? "分钟" : "操作", OverviewMetricAxis.dayValue(for: day, summary: summary, useDuration: useDurationAxis))
                 )
                 .foregroundStyle(Self.pineJade.gradient).cornerRadius(4)
-              }.chartYScale(domain: 0...max(1, summary.days.values.map(\.operations).max() ?? 1))
+              }.chartYScale(domain: 0...maxDayVal)
                 .frame(height: 135)
             }
           }
-          panel("小时分布", hint: summary.peak.map { "操作峰值  \($0)–\($0 + 1) 时" } ?? "无操作") {
+          let peakH = OverviewMetricAxis.peakHour(summary: summary, useDuration: useDurationAxis)
+          let maxHourVal = max(1.0, (0..<24).map { OverviewMetricAxis.hourValue(for: $0, summary: summary, useDuration: useDurationAxis) }.max() ?? 1.0)
+          panel(
+            useDurationAxis ? "每小时专注分布" : "小时分布",
+            hint: peakH.map { (useDurationAxis ? "专注峰值  " : "操作峰值  ") + "\($0)–\($0 + 1) 时" } ?? "暂无记录"
+          ) {
             Chart(0..<24, id: \.self) { h in
-              BarMark(x: .value("小时", h), y: .value("操作", summary.hours[h].operations))
-                .foregroundStyle(h == summary.peak ? Self.pineJadeDeep : Self.pineJade.opacity(0.68))
+              BarMark(
+                x: .value("小时", h),
+                y: .value(useDurationAxis ? "分钟" : "操作", OverviewMetricAxis.hourValue(for: h, summary: summary, useDuration: useDurationAxis))
+              )
+                .foregroundStyle(h == peakH ? Self.pineJadeDeep : Self.pineJade.opacity(0.68))
                 .cornerRadius(3)
             }.chartXScale(domain: -0.5...23.5)
               .chartXAxis { AxisMarks(values: [0, 3, 6, 9, 12, 15, 18, 21]) }
-              .chartYScale(domain: 0...max(1, summary.hours.map(\.operations).max() ?? 1))
+              .chartYScale(domain: 0...maxHourVal)
               .frame(height: 124)
           }
           if totals.sampled {
@@ -242,7 +289,9 @@ struct Overview: View {
                     HStack {
                       Text(name).lineLimit(1)
                       Spacer()
-                      Text("\(row.operations) 次").foregroundStyle(.secondary)
+                      if showGeekMetrics && row.operations > 0 {
+                        Text("\(row.operations) 次").foregroundStyle(.secondary)
+                      }
                       if totals.sampled && row.active > 0 { Text(durationText(row.active)) }
                       Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                     }
@@ -280,7 +329,9 @@ struct Overview: View {
                   HStack {
                     Text(name).lineLimit(1)
                     Spacer()
-                    Text("\(row.operations) 次").foregroundStyle(.secondary)
+                    if showGeekMetrics && row.operations > 0 {
+                      Text("\(row.operations) 次").foregroundStyle(.secondary)
+                    }
                     if totals.sampled { Text(durationText(row.active)) }
                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                   }
@@ -380,6 +431,14 @@ struct Overview: View {
           .font(.headline)
           .foregroundStyle(Self.pineJade)
         Spacer()
+        Button(copiedChatBrief ? "已复制纯文本" : "复制群聊纯文本") {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(brief.plainChatText, forType: .string)
+          copiedChatBrief = true
+          DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copiedChatBrief = false }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
         Button(copiedBrief ? "已复制" : "复制 Markdown") {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(brief.markdown, forType: .string)
@@ -476,7 +535,7 @@ struct Overview: View {
   private var yearHeatmap: some View {
     let cal = Period.calendar
     let now = Date()
-    let high = max(1, summary.days.values.map(\.operations).max() ?? 0)
+    let high = max(1.0, days.map { OverviewMetricAxis.dayValue(for: $0, summary: summary, useDuration: useDurationAxis) }.max() ?? 0)
     let firstWeekdayOffset = (cal.component(.weekday, from: report.period.start) + 5) % 7
     let padded: [Date?] = Array(repeating: nil, count: firstWeekdayOffset) + days.map { Optional($0) }
     let weekCount = (padded.count + 6) / 7
@@ -511,8 +570,8 @@ struct Overview: View {
               for row in 0..<7 {
                 let idx = weekIndex * 7 + row
                 guard idx < padded.count, let day = padded[idx] else { continue }
-                let count = summary.days[day]?.operations ?? 0
-                let weight = Double(count) / Double(high)
+                let val = OverviewMetricAxis.dayValue(for: day, summary: summary, useDuration: useDurationAxis)
+                let weight = val / high
                 let rect = CGRect(
                   x: CGFloat(weekIndex) * step,
                   y: CGFloat(row) * step,
@@ -520,7 +579,7 @@ struct Overview: View {
                   height: cell)
                 let path = Path(roundedRect: rect, cornerRadius: 2.5)
                 let fill: Color =
-                  count == 0
+                  val <= 0
                   ? Color.secondary.opacity(0.11)
                   : Self.pineJade.opacity(0.22 + weight * 0.78)
                 ctx.fill(path, with: .color(fill))
@@ -545,8 +604,7 @@ struct Overview: View {
         .padding(.vertical, 4)
       }
       if let day = hoveredDay {
-        let count = summary.days[day]?.operations ?? 0
-        Text("\(day.dayKey) · \(count) 次操作（点击查看时间轴）")
+        Text("\(OverviewMetricAxis.dayCaption(day: day, summary: summary, useDuration: useDurationAxis))（点击查看时间轴）")
           .font(.caption2)
           .foregroundStyle(.secondary)
       }
@@ -556,7 +614,7 @@ struct Overview: View {
   private var calendarGrid: some View {
     let cal = Period.calendar
     let offset = (cal.component(.weekday, from: report.period.start) + 5) % 7
-    let high = max(1, summary.days.values.map(\.operations).max() ?? 0)
+    let high = max(1.0, days.map { OverviewMetricAxis.dayValue(for: $0, summary: summary, useDuration: useDurationAxis) }.max() ?? 0)
     return LazyVGrid(
       columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 5
     ) {
@@ -565,8 +623,8 @@ struct Overview: View {
       }
       ForEach(0..<offset, id: \.self) { _ in Color.clear.frame(height: 26) }
       ForEach(days, id: \.self) { day in
-        let count = summary.days[day]?.operations ?? 0
-        let weight = Double(count) / Double(high)
+        let val = OverviewMetricAxis.dayValue(for: day, summary: summary, useDuration: useDurationAxis)
+        let weight = val / high
         Button {
           selectDay(day)
         } label: {
@@ -574,10 +632,10 @@ struct Overview: View {
             .frame(maxWidth: .infinity, minHeight: 26)
             .foregroundStyle(weight > 0.55 ? Color.white : Color.primary)
             .background(
-              count == 0 ? Color.secondary.opacity(0.09) : Self.pineJade.opacity(0.22 + weight * 0.78),
+              val <= 0 ? Color.secondary.opacity(0.09) : Self.pineJade.opacity(0.22 + weight * 0.78),
               in: RoundedRectangle(cornerRadius: 5))
         }.buttonStyle(.plain).disabled(day > Date())
-          .help("\(day.dayKey) · \(count) 次操作")
+          .help(OverviewMetricAxis.dayCaption(day: day, summary: summary, useDuration: useDurationAxis))
       }
     }
   }

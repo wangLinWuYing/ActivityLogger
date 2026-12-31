@@ -144,7 +144,7 @@ private struct GeneralSettingsTab: View {
         Toggle("同步素序外观模式（跟随系统 / 浅色 / 深色）", isOn: $settings.syncSuiteAppearance)
         Toggle("向 CalendarTodo 共享聚合节奏", isOn: $settings.exportWidgetSnapshot)
         HStack {
-          Text("仅输出今日与近 7 天聚合数字（0o600），绝不包含备注正文或原始事件。")
+          Text("仅输出今日与近 7 天聚合数字（仅当前账户只读），绝不包含备注正文或原始事件。")
             .font(.caption)
             .foregroundStyle(.secondary)
           Spacer()
@@ -220,7 +220,7 @@ private struct GeneralSettingsTab: View {
             settings.applyLaunchAtLogin(enabled: newValue)
           }
         HStack {
-          Text("当前版本 v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.4.0")")
+          Text("当前版本 v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.5.0")")
             .font(.caption)
             .foregroundStyle(.secondary)
           Spacer()
@@ -531,12 +531,12 @@ private struct PrivacySettingsTab: View {
 
 private struct AboutTab: View {
   private var version: String {
-    (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.0.0"
+    (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.5.0"
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text("ActivityLogger \(version)").font(.title2.bold())
+      Text("素时账本 · ActivityLogger \(version)").font(.title2.bold())
       Text("在菜单栏打开「活动中心」查看趋势、时间轴、专注时段和本机报告。")
       Text("按天保存加密的 .al2 文件与加密聚合缓存。超出容量阈值只提醒，旧文件由你自行管理。")
         .foregroundStyle(.secondary)

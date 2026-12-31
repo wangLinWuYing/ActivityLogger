@@ -53,6 +53,21 @@ struct WeeklyBrief: Equatable {
     return parts.joined(separator: " · ")
   }
 
+  /// 群聊直贴纯文本周复盘（零 `#` / `**` / Markdown 表格，适合微信、企微、飞书、钉钉）
+  var plainChatText: String {
+    var lines: [String] = ["【上周专注节奏回顾 · \(period.title)】"]
+    lines.append("· 总览：\(headline)")
+    if let topCategory { lines.append("· 主要投入领域：\(topCategory)") }
+    if let topApp { lines.append("· 最常陪伴工具：\(topApp)") }
+    if let peakHour {
+      lines.append(String(format: "· 精力峰值时段：%02d:00–%02d:00", peakHour, (peakHour + 1) % 24))
+    }
+    if focusBlockCount > 0 {
+      lines.append("· 深度专注块：\(focusBlockCount) 段（累计 \(durationText(focusSeconds))）")
+    }
+    return lines.joined(separator: "\n")
+  }
+
   typealias WeekSpec = (weekKey: String, current: DateInterval, prior: DateInterval)
 
   static func lastCompletedWeek(relativeTo now: Date = Date()) -> WeekSpec {

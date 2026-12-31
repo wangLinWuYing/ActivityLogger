@@ -70,7 +70,10 @@ struct MenuRootView: View {
           if settings.dailyFocusGoalMinutes > 0 {
             let goalSec = max(60, settings.dailyFocusGoalMinutes * 60)
             let pct = min(100, Int((Double(stats.today.active) / Double(goalSec) * 100).rounded()))
-            Text("目标 \(settings.dailyFocusGoalMinutes / 60)h · \(pct)%")
+            let goalLabel = settings.dailyFocusGoalMinutes % 60 == 0
+              ? "\(settings.dailyFocusGoalMinutes / 60)h"
+              : String(format: "%.1fh", Double(settings.dailyFocusGoalMinutes) / 60.0)
+            Text("目标 \(goalLabel) · \(pct)%")
               .font(.caption.monospacedDigit())
               .foregroundStyle(.secondary)
           }
@@ -179,7 +182,8 @@ struct MenuRootView: View {
         openSettings()
         NSApp.activate(ignoringOtherApps: true)
       }
-      Button("退出 ActivityLogger") { NSApp.terminate(nil) }
+      .keyboardShortcut(",")
+      Button("退出素时账本") { NSApp.terminate(nil) }
         .keyboardShortcut("q")
     }
     .padding(12)

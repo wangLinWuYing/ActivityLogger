@@ -794,5 +794,16 @@ extension ActivityTests {
     )
     XCTAssertEqual(narrativeSeries.count, 4)
     XCTAssertTrue(narrativeSeries.allSatisfy { [UInt8]($0.prefix(4)) == [0x89, 0x50, 0x4E, 0x47] && $0.count > 4096 })
+
+    // Wave 11: zero-permission duration axis drives heatmaps & charts + plain-chat weekly brief
+    XCTAssertEqual(OverviewMetricAxis.hourValue(for: 10, summary: summary, useDuration: true), 50.0, accuracy: 0.01)
+    XCTAssertEqual(OverviewMetricAxis.hourValue(for: 10, summary: summary, useDuration: false), 0.0, accuracy: 0.01)
+    XCTAssertEqual(OverviewMetricAxis.peakHour(summary: summary, useDuration: true), 11)
+    XCTAssertTrue(OverviewMetricAxis.dayCaption(day: baseDay, summary: summary, useDuration: true).contains("专注活跃"))
+
+    let chatBrief = brief.plainChatText
+    XCTAssertTrue(chatBrief.contains("【上周专注节奏回顾"))
+    XCTAssertFalse(chatBrief.contains("##"))
+    XCTAssertFalse(chatBrief.contains("**"))
   }
 }
