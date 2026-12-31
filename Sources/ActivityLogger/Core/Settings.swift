@@ -25,6 +25,10 @@ final class Settings: ObservableObject {
     static let isPaused = "isPaused"
     static let launchAtLogin = "launchAtLogin"
     static let dailyFocusGoalMinutes = "dailyFocusGoalMinutes"
+    static let aiReflectionEnabled = "aiReflectionEnabled"
+    static let aiReflectionEndpoint = "aiReflectionEndpoint"
+    static let aiReflectionModel = "aiReflectionModel"
+    static let aiReflectionAPIKey = "aiReflectionAPIKey"
   }
 
   static let defaultCategoryRules = """
@@ -172,6 +176,19 @@ final class Settings: ObservableObject {
   @Published var dailyFocusGoalMinutes: Int {
     didSet { defaults.set(dailyFocusGoalMinutes, forKey: Keys.dailyFocusGoalMinutes) }
   }
+  /// 可选外部温和复盘（默认关闭，仅发送脱敏后的周报汇总数字，绝不发送备注与原始事件）
+  @Published var aiReflectionEnabled: Bool {
+    didSet { defaults.set(aiReflectionEnabled, forKey: Keys.aiReflectionEnabled) }
+  }
+  @Published var aiReflectionEndpoint: String {
+    didSet { defaults.set(aiReflectionEndpoint, forKey: Keys.aiReflectionEndpoint) }
+  }
+  @Published var aiReflectionModel: String {
+    didSet { defaults.set(aiReflectionModel, forKey: Keys.aiReflectionModel) }
+  }
+  @Published var aiReflectionAPIKey: String {
+    didSet { defaults.set(aiReflectionAPIKey, forKey: Keys.aiReflectionAPIKey) }
+  }
 
   var thresholdBytes: Int64 {
     Int64((min(1_000_000, max(1, thresholdMB)) * 1024 * 1024).rounded())
@@ -195,6 +212,10 @@ final class Settings: ObservableObject {
       Keys.isPaused: false,
       Keys.launchAtLogin: false,
       Keys.dailyFocusGoalMinutes: 120,
+      Keys.aiReflectionEnabled: false,
+      Keys.aiReflectionEndpoint: "http://localhost:11434/v1/chat/completions",
+      Keys.aiReflectionModel: "qwen2.5:7b",
+      Keys.aiReflectionAPIKey: "",
     ])
     self.defaults = d
 
@@ -220,6 +241,11 @@ final class Settings: ObservableObject {
     self.isPaused = d.bool(forKey: Keys.isPaused)
     self.launchAtLogin = d.bool(forKey: Keys.launchAtLogin)
     self.dailyFocusGoalMinutes = d.integer(forKey: Keys.dailyFocusGoalMinutes)
+    self.aiReflectionEnabled = d.bool(forKey: Keys.aiReflectionEnabled)
+    self.aiReflectionEndpoint =
+      d.string(forKey: Keys.aiReflectionEndpoint) ?? "http://localhost:11434/v1/chat/completions"
+    self.aiReflectionModel = d.string(forKey: Keys.aiReflectionModel) ?? "qwen2.5:7b"
+    self.aiReflectionAPIKey = d.string(forKey: Keys.aiReflectionAPIKey) ?? ""
   }
 
   static func needsBackupReminder(

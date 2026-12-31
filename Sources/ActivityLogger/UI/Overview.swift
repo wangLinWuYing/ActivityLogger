@@ -311,12 +311,19 @@ struct Overview: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
-        if Report.available {
-          Button(polishingBrief ? "生成中…" : "本机润色") {
+        if Report.available || settings.aiReflectionEnabled {
+          Button(polishingBrief ? "生成中…" : (Report.available ? "本机润色" : "生成周小结")) {
             polishingBrief = true
             polishTask?.cancel()
             polishTask = Task { @MainActor in
-              if let text = try? await brief.polishWithLocalModel(), !Task.isCancelled {
+              if Report.available, let text = try? await brief.polishWithLocalModel(), !Task.isCancelled {
+                polishedBrief = text
+              } else if settings.aiReflectionEnabled,
+                        let text = try? await brief.polishWithConfiguredModel(
+                          endpoint: settings.aiReflectionEndpoint,
+                          model: settings.aiReflectionModel,
+                          apiKey: settings.aiReflectionAPIKey
+                        ), !Task.isCancelled {
                 polishedBrief = text
               }
               polishingBrief = false

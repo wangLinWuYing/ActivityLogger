@@ -93,6 +93,58 @@ struct WeeklyBrief: Equatable {
     return build(currentSummary: summary, priorSummary: prior, spec: spec)
   }
 
+  /// 构造严格脱敏的周度复盘请求体（仅含统计汇总数字，绝不含私人备注与原始事件）
+  func desensitizedReflectionRequestBody(model: String) -> Data? {
+    let prompt = "上周（\(period.title)）：\(headline)。\(details)。"
+    let payload: [String: Any] = [
+      "model": model,
+      "temperature": 0.4,
+      "messages": [
+        [
+          "role": "system",
+          "content": "你是温和克制的个人时间复盘助手。请仅根据提供的脱敏统计数字，用简体中文写 2 句话以内、自然不鸡汤的周度节奏小结，不要臆测未提供的工作内容。"
+        ],
+        [
+          "role": "user",
+          "content": prompt
+        ]
+      ]
+    ]
+    return try? JSONSerialization.data(withJSONObject: payload)
+  }
+
+  /// 跨版本温和复盘：优先使用 macOS 26 本机模型；若用户在设置中开启了自定义接口（Ollama / DeepSeek / Kimi），则发送严格脱敏摘要。
+  func polishWithConfiguredModel(
+    endpoint: String,
+    model: String,
+    apiKey: String
+  ) async throws -> String {
+    guard let url = URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)),
+          let body = desensitizedReflectionRequestBody(model: model) else {
+      throw CocoaError(.fileReadInvalidFileName)
+    }
+    var req = URLRequest(url: url)
+    req.httpMethod = "POST"
+    req.timeoutInterval = 25
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmedKey.isEmpty {
+      req.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
+    }
+    req.httpBody = body
+    let (data, response) = try await URLSession.shared.data(for: req)
+    if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+      throw CocoaError(.fileReadUnknown)
+    }
+    guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let choices = obj["choices"] as? [[String: Any]],
+          let msg = choices.first?["message"] as? [String: Any],
+          let content = msg["content"] as? String else {
+      throw CocoaError(.coderReadCorrupt)
+    }
+    return content.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   func polishWithLocalModel() async throws -> String {
     #if canImport(FoundationModels)
       if #available(macOS 26, *), Report.available {

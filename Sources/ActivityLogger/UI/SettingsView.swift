@@ -166,6 +166,36 @@ private struct GeneralSettingsTab: View {
         .foregroundStyle(.secondary)
       }
 
+      Section("温和周复盘（可选 · 默认关闭）") {
+        Toggle("允许在 macOS 14/15 使用自定义模型生成周小结", isOn: $settings.aiReflectionEnabled)
+        Text("仅发送上周的脱敏汇总数字（专注块、分类与时长），绝不上传备注正文或原始记录。")
+          .font(.caption).foregroundStyle(.secondary)
+        if settings.aiReflectionEnabled {
+          HStack(spacing: 8) {
+            Text("快速预设：").font(.caption).foregroundStyle(.secondary)
+            Button("本机 Ollama") {
+              settings.aiReflectionEndpoint = "http://localhost:11434/v1/chat/completions"
+              settings.aiReflectionModel = "qwen2.5:7b"
+              settings.aiReflectionAPIKey = ""
+            }
+            .controlSize(.small)
+            Button("DeepSeek") {
+              settings.aiReflectionEndpoint = "https://api.deepseek.com/v1/chat/completions"
+              settings.aiReflectionModel = "deepseek-chat"
+            }
+            .controlSize(.small)
+            Button("Kimi") {
+              settings.aiReflectionEndpoint = "https://api.moonshot.cn/v1/chat/completions"
+              settings.aiReflectionModel = "moonshot-v1-8k"
+            }
+            .controlSize(.small)
+          }
+          TextField("接口地址", text: $settings.aiReflectionEndpoint)
+          TextField("模型名称", text: $settings.aiReflectionModel)
+          SecureField("API Key（本机 Ollama 可留空）", text: $settings.aiReflectionAPIKey)
+        }
+      }
+
       Section {
         Toggle("开机自动启动", isOn: $settings.launchAtLogin)
           .onChange(of: settings.launchAtLogin) { _, newValue in
