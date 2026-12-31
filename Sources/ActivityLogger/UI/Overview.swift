@@ -70,11 +70,26 @@ struct Overview: View {
             .font(.caption).foregroundStyle(.secondary).padding(.top, -10)
         }
         if totals.operations == 0 && !totals.sampled && summary.projects.isEmpty {
-          ContentUnavailableView(
-            "这个时段还没有记录", systemImage: "calendar.badge.clock",
-            description: Text("可从左侧添加项目备注，或在使用电脑一段时间后点击刷新。")
-          )
-          .padding(.vertical, 25)
+          VStack(spacing: 10) {
+            Image(systemName: "leaf.circle")
+              .font(.system(size: 32))
+              .foregroundStyle(Self.pineJade)
+            Text(isDay ? "素时账本已就绪 · 免权限模式运行中" : "这个时段还没有记录")
+              .font(.headline)
+            Text(
+              isDay
+                ? "当前仅在本机安静记录前台专注时长，不读键盘内容、不联网、不上传。使用电脑 1–2 分钟后即可看到你的第一段专注节奏，也可以在左侧手动记一笔项目用时。"
+                : "可从左侧添加项目备注，或在使用电脑一段时间后点击刷新。"
+            )
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 440)
+          }
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 32)
+          .padding(.horizontal, 20)
+          .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 12))
         } else {
           if period == .year {
             panel("年度活动热力图", hint: "52 周视图 · 点击日期查看时间轴") {

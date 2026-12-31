@@ -23,6 +23,8 @@ private struct GeneralSettingsTab: View {
   @EnvironmentObject var storage: StorageMeter
   @State private var backupMessage: String?
   @State private var busy = false
+  @State private var checkingUpdate = false
+  @State private var updateMessage: String?
 
   var body: some View {
     Form {
@@ -93,6 +95,7 @@ private struct GeneralSettingsTab: View {
         VStack(alignment: .leading, spacing: 8) {
           HStack(spacing: 8) {
             Button("导出加密备份…") { exportBackup() }
+            Button("备份到 iCloud 素序目录") { exportBackupToICloud() }
             Button("导入加密备份…") { importBackup() }
           }
           HStack(spacing: 8) {
@@ -216,6 +219,22 @@ private struct GeneralSettingsTab: View {
           .onChange(of: settings.launchAtLogin) { _, newValue in
             settings.applyLaunchAtLogin(enabled: newValue)
           }
+        HStack {
+          Text("当前版本 v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.4.0")")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Spacer()
+          if let updateMessage {
+            Text(updateMessage)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+          Button(checkingUpdate ? "检查中…" : "检查新版本") {
+            checkLatestRelease()
+          }
+          .controlSize(.small)
+          .disabled(checkingUpdate)
+        }
       }
     }
     .formStyle(.grouped)
@@ -251,6 +270,73 @@ private struct GeneralSettingsTab: View {
       return nil
     }
     return password
+  }
+
+  private func exportBackupToICloud() {
+    let icloudRoot = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+    guard FileManager.default.fileExists(atPath: icloudRoot.path) else {
+      backupMessage = "本机未开启 iCloud 云盘，请使用「导出加密备份…」手动选择目录。"
+      return
+    }
+    guard
+      let password = promptPassword(
+        title: "加密备份到 iCloud 素序目录",
+        message: "数据将先用你的口令完成本地 AES-GCM 加密，再写入 iCloud 云盘 / SuSuite / ActivityLogger-Backups。",
+        confirm: true)
+    else { return }
+    let dir = icloudRoot.appendingPathComponent("SuSuite/ActivityLogger-Backups", isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    } catch {
+      backupMessage = "创建 iCloud 目录失败：\(error.localizedDescription)"
+      return
+    }
+    let url = dir.appendingPathComponent("ActivityLogger-备份-\(Date().dayKey).albak")
+    busy = true
+    backupMessage = "正在加密写入 iCloud 素序目录…"
+    LogWriter.shared.exportBackup(to: url, password: password) { result in
+      busy = false
+      switch result {
+      case .success(let count):
+        settings.lastBackupDate = Date()
+        backupMessage = "已加密备份 \(count) 条记录至 iCloud 云盘 / SuSuite / ActivityLogger-Backups。"
+      case .failure(let error):
+        backupMessage = "导出失败：\(error.localizedDescription)"
+      }
+    }
+  }
+
+  private func checkLatestRelease() {
+    guard !checkingUpdate,
+      let url = URL(string: "https://api.github.com/repos/wangLinWuYing/ActivityLogger/releases/latest")
+    else { return }
+    checkingUpdate = true
+    updateMessage = nil
+    let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    var req = URLRequest(url: url, timeoutInterval: 8)
+    req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+    URLSession.shared.dataTask(with: req) { data, _, error in
+      DispatchQueue.main.async {
+        checkingUpdate = false
+        guard error == nil, let data,
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let tag = obj["tag_name"] as? String
+        else {
+          updateMessage = "暂时无法连接 GitHub"
+          return
+        }
+        let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        if latest.compare(current, options: .numeric) == .orderedDescending {
+          updateMessage = "发现新版 \(tag)"
+          if let html = obj["html_url"] as? String, let page = URL(string: html) {
+            NSWorkspace.shared.open(page)
+          }
+        } else {
+          updateMessage = "已是最新版"
+        }
+      }
+    }.resume()
   }
 
   private func exportBackup() {
