@@ -16,28 +16,43 @@ struct MenuRootView: View {
   @State private var quickStatus = ""
   @State private var quickSaving = false
 
+  private static let pineJade = Color(red: 0.118, green: 0.549, blue: 0.463)
+
+  private var needsOptionalPermission: Bool {
+    (settings.recordMouse && !permissions.accessibilityGranted)
+      || (settings.recordTyping && !permissions.inputMonitoringGranted)
+  }
+
+  private var hasAnyGeekTracker: Bool {
+    settings.recordMouse || settings.recordTyping || settings.recordCopy
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 8) {
         Circle()
-          .fill(settings.isPaused ? Color.orange : Color.green)
+          .fill(settings.isPaused ? Color.orange : Self.pineJade)
           .frame(width: 9, height: 9)
-        Text(settings.isPaused ? "已暂停记录" : "统计已启用")
-          .font(.headline)
+        Text(
+          settings.isPaused
+            ? "已暂停记录"
+            : (hasAnyGeekTracker ? "统计已启用" : "免权限专注记录中")
+        )
+        .font(.headline)
         Spacer()
-        Text("ActivityLogger")
+        Text("素时账本")
           .font(.caption)
           .foregroundStyle(.secondary)
       }
 
-      if !permissions.accessibilityGranted || !permissions.inputMonitoringGranted {
+      if needsOptionalPermission {
         permissionBanner
       }
 
       Divider()
 
       HStack {
-        Text("今日统计").font(.headline)
+        Text("今日专注节奏").font(.headline)
         Spacer()
         Button("活动中心") {
           openWindow(id: "activity")
@@ -45,9 +60,42 @@ struct MenuRootView: View {
         }
         .buttonStyle(.borderedProminent)
       }
-      statRow("鼠标双击", "\(stats.today.clicks) 次")
-      statRow("剪贴板变化", "\(stats.today.copies) 条")
-      statRow("键盘打字", "\(stats.today.sessions) 段 · \(stats.today.keys) 键")
+
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(alignment: .firstTextBaseline) {
+          Text(stats.today.active > 0 ? durationText(stats.today.active) : "刚起步")
+            .font(.system(size: 24, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+          Spacer()
+          if settings.dailyFocusGoalMinutes > 0 {
+            let goalSec = max(60, settings.dailyFocusGoalMinutes * 60)
+            let pct = min(100, Int((Double(stats.today.active) / Double(goalSec) * 100).rounded()))
+            Text("目标 \(settings.dailyFocusGoalMinutes / 60)h · \(pct)%")
+              .font(.caption.monospacedDigit())
+              .foregroundStyle(.secondary)
+          }
+        }
+        if settings.dailyFocusGoalMinutes > 0 {
+          let goalSec = max(60, settings.dailyFocusGoalMinutes * 60)
+          ProgressView(value: min(1.0, Double(stats.today.active) / Double(goalSec)))
+            .tint(Self.pineJade)
+        }
+        if !hasAnyGeekTracker {
+          Text("仅统计前台专注时长，不读键盘内容、不联网。")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        }
+      }
+
+      if settings.recordMouse {
+        statRow("鼠标双击", "\(stats.today.clicks) 次")
+      }
+      if settings.recordCopy {
+        statRow("剪贴板变化", "\(stats.today.copies) 条")
+      }
+      if settings.recordTyping {
+        statRow("键盘打字", "\(stats.today.sessions) 段 · \(stats.today.keys) 键")
+      }
 
       Divider()
 

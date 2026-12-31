@@ -28,6 +28,8 @@ struct Overview: View {
   private var summary: Summary { report.summary }
   private var totals: Totals { summary.totals }
   private var days: [Date] { report.period.days }
+  private var goldenHours: GoldenHoursWindow? { GoldenHoursAnalyzer.best2HourWindow(from: summary) }
+  private var showGeekMetrics: Bool { settings.recordMouse || settings.recordTyping || settings.recordCopy }
 
   var body: some View {
     ScrollView {
@@ -56,19 +58,51 @@ struct Overview: View {
           .controlSize(.small)
         }
         HStack(spacing: 12) {
-          metric(
-            "操作总量", "\(totals.operations)", "上期 \(report.previous.totals.operations) 次",
-            "chart.bar.fill", Self.pineJade)
-          metric("输入段数", "\(totals.sessions)", "共 \(totals.keys) 键", "keyboard", Self.inkSlate)
-          metric("剪贴板变化", "\(totals.copies)", "双击 \(totals.clicks) 次", "doc.on.doc", Self.inkSlate)
-          metric(
-            "活跃估算", totals.sampled ? durationText(totals.active) : "—",
-            totals.sampled ? "空闲 \(durationText(totals.idle))" : "暂无时长采样", "timer", Self.amberIdle)
-          metric(
-            "专注块 / 切换", "\(summary.focusBlocks.count) 段",
-            "切换 \(summary.appSwitches) 次"
-              + (summary.focusSeconds > 0 ? " · \(durationText(summary.focusSeconds))" : ""),
-            "bolt.horizontal", Self.pineJade)
+          if showGeekMetrics {
+            metric(
+              "操作总量", "\(totals.operations)", "上期 \(report.previous.totals.operations) 次",
+              "chart.bar.fill", Self.pineJade)
+            metric("输入段数", "\(totals.sessions)", "共 \(totals.keys) 键", "keyboard", Self.inkSlate)
+            metric("剪贴板变化", "\(totals.copies)", "双击 \(totals.clicks) 次", "doc.on.doc", Self.inkSlate)
+            metric(
+              "活跃估算", totals.sampled ? durationText(totals.active) : "—",
+              totals.sampled ? "空闲 \(durationText(totals.idle))" : "暂无时长采样", "timer", Self.amberIdle)
+            metric(
+              "专注块 / 切换", "\(summary.focusBlocks.count) 段",
+              "切换 \(summary.appSwitches) 次"
+                + (summary.focusSeconds > 0 ? " · \(durationText(summary.focusSeconds))" : ""),
+              "bolt.horizontal", Self.pineJade)
+          } else {
+            metric(
+              "专注活跃时长", totals.sampled ? durationText(totals.active) : "—",
+              totals.sampled ? "休息空闲 \(durationText(totals.idle))" : "使用 1 分钟后自动出现",
+              "timer", Self.pineJade)
+            metric(
+              "深度专注段数", "\(summary.focusBlocks.count) 段",
+              summary.focusSeconds > 0 ? "累计 \(durationText(summary.focusSeconds))" : "单次持续 ≥15 分钟计为一段",
+              "scope", Self.pineJadeDeep)
+            metric(
+              "黄金心流时段", goldenHours?.label ?? "探索中",
+              goldenHours != nil ? "能量最集中的连续两小时" : "持续记录后自动发现",
+              "sun.max", Self.amberIdle)
+            metric(
+              "主要投入领域", summary.rankedCategories.first ?? "自由探索",
+              summary.rankedApps.first.map { "最常陪伴：\($0)" } ?? "仅按应用归类，不读内容",
+              "leaf", Self.inkSlate)
+          }
+        }
+        if let golden = goldenHours {
+          HStack(spacing: 10) {
+            Image(systemName: "sun.max.fill")
+              .foregroundStyle(Self.amberIdle)
+            Text(golden.adviceText)
+              .font(.callout)
+              .foregroundStyle(.primary.opacity(0.86))
+            Spacer()
+          }
+          .padding(.horizontal, 14)
+          .padding(.vertical, 10)
+          .background(Self.amberIdle.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
         }
         if !settings.recordDuration {
           Toggle("估算前台应用时长", isOn: $settings.recordDuration)
@@ -305,7 +339,13 @@ struct Overview: View {
   }
 
   private func export4CardSeries() {
-    let pages = WeeklyPostcardRenderer.render4CardSeriesPNGs(report: report, period: period)
+    let mwWords = MarkWriteSnapshotReader.loadTodayWordsDelta()?.words
+    let pages = WeeklyPostcardRenderer.render4CardSeriesPNGs(
+      report: report,
+      period: period,
+      narrativeMode: !showGeekMetrics,
+      markWriteWordsDelta: mwWords
+    )
     guard !pages.isEmpty else { return }
     let panel = NSOpenPanel()
     panel.canChooseDirectories = true

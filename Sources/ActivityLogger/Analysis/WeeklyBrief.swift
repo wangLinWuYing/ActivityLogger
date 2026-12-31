@@ -24,17 +24,23 @@ struct WeeklyBrief: Equatable {
   var hasData: Bool { operations > 0 || activeSeconds > 0 }
 
   var headline: String {
-    var parts = ["共 \(operations) 次操作"]
-    if priorOperations > 0 {
-      let delta = operations - priorOperations
-      if delta != 0 {
-        parts.append("较前一周\(delta > 0 ? "多" : "少") \(abs(delta)) 次")
-      }
+    var parts: [String] = []
+    if activeSeconds > 0 {
+      parts.append("估算专注 \(durationText(activeSeconds))")
     }
     if focusBlockCount > 0 {
-      parts.append("\(focusBlockCount) 段专注块（\(durationText(focusSeconds))）")
+      parts.append("\(focusBlockCount) 段深度心流（\(durationText(focusSeconds))）")
     }
-    return parts.joined(separator: " · ")
+    if operations > 0 {
+      parts.append("共 \(operations) 次操作")
+      if priorOperations > 0 {
+        let delta = operations - priorOperations
+        if delta != 0 {
+          parts.append("较前一周\(delta > 0 ? "多" : "少") \(abs(delta)) 次")
+        }
+      }
+    }
+    return parts.isEmpty ? "本周安静起步" : parts.joined(separator: " · ")
   }
 
   var details: String {
@@ -158,6 +164,69 @@ struct WeeklyBrief: Equatable {
       }
     #endif
     throw CocoaError(.featureUnsupported)
+  }
+}
+
+/// 黄金心流时段发现器：在 24 小时分布中找出累计活跃/专注最高的连续 2 小时窗口。
+struct GoldenHoursWindow: Equatable {
+  let startHour: Int
+  let endHour: Int
+  let activeSeconds: Int
+
+  var label: String {
+    String(format: "%02d:00–%02d:00", startHour, endHour)
+  }
+
+  var adviceText: String {
+    "你的黄金心流时段大约在 \(label)，适合把最重要的创作或深度工作留给这段时间。"
+  }
+}
+
+enum GoldenHoursAnalyzer {
+  static func best2HourWindow(from summary: Summary) -> GoldenHoursWindow? {
+    let useDuration = summary.hours.contains { $0.active > 0 }
+    var bestStart: Int?
+    var bestScore = 0
+    var bestActive = 0
+
+    for h in 0..<23 {
+      let score: Int
+      let activeSum = summary.hours[h].active + summary.hours[h + 1].active
+      if useDuration {
+        score = activeSum
+      } else {
+        score = summary.hours[h].operations + summary.hours[h + 1].operations
+      }
+      if score > bestScore {
+        bestScore = score
+        bestStart = h
+        bestActive = activeSum
+      }
+    }
+    guard let start = bestStart, bestScore > 0 else { return nil }
+    return GoldenHoursWindow(startHour: start, endHour: start + 2, activeSeconds: bestActive)
+  }
+}
+
+/// 可选读取墨写 MarkWrite 脱敏字数快照（仅本机只读，绝不碰稿件正文）
+enum MarkWriteSnapshotReader {
+  private struct Payload: Decodable {
+    let today: String?
+    let todayWordsDelta: Int?
+    let workspaceName: String?
+  }
+
+  static func loadTodayWordsDelta(todayKey: String = Date().dayKey) -> (words: Int, workspace: String?)? {
+    let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+    guard let url = appSupport?.appendingPathComponent("墨写/widget-snapshot.json"),
+          let data = try? Data(contentsOf: url),
+          let decoded = try? JSONDecoder().decode(Payload.self, from: data),
+          let delta = decoded.todayWordsDelta,
+          delta > 0 else {
+      return nil
+    }
+    if let snapDay = decoded.today, snapDay != todayKey { return nil }
+    return (delta, decoded.workspaceName)
   }
 }
 
@@ -350,9 +419,16 @@ enum WeeklyPostcardRenderer {
   }
 
   /// 生成 4 张 1080×1350（4:5）素瓷周期/年度复盘组图 PNG，适合朋友圈与小红书分享。
-  static func render4CardSeriesPNGs(report: Report, period: Period) -> [Data] {
+  /// `narrativeMode = true`（默认）使用去极客化叙事文案，隐藏原始双击/按键数字，并可选融入墨写字数里程碑。
+  static func render4CardSeriesPNGs(
+    report: Report,
+    period: Period,
+    narrativeMode: Bool = true,
+    markWriteWordsDelta: Int? = nil
+  ) -> [Data] {
     let summary = report.summary
     let totals = summary.totals
+    let goldenWindow = GoldenHoursAnalyzer.best2HourWindow(from: summary)
     let periodLabel: String = {
       switch period {
       case .day: return "今日"
@@ -377,28 +453,43 @@ enum WeeklyPostcardRenderer {
       return ("\(idx + 1). \(item.key)", val)
     }
 
+    let card2Lines: [(String, String)]
+    if narrativeMode {
+      var rows: [(String, String)] = [
+        ("最佳心流窗口", goldenWindow?.label ?? "全天均衡分布"),
+        ("深度专注累计", summary.focusBlocks.count > 0 ? "\(summary.focusBlocks.count) 段 · \(durationText(summary.focusSeconds))" : "保持轻松节奏"),
+        ("专注占比", totals.active > 0 ? "\(Int((Double(summary.focusSeconds) / Double(totals.active) * 100).rounded()))%" : "持续累积中"),
+      ]
+      if let words = markWriteWordsDelta, words > 0 {
+        rows.append(("墨写文稿产出", "+\(words) 字"))
+      }
+      card2Lines = rows
+    } else {
+      card2Lines = [
+        ("累计操作节奏", "\(totals.operations) 次"),
+        ("输入与剪贴板", "\(totals.sessions) 段输入 · \(totals.copies) 次复制"),
+        ("专注累计占比", totals.active > 0 ? "\(Int((Double(summary.focusSeconds) / Double(totals.active) * 100).rounded()))%" : "持续记录中"),
+      ]
+    }
+
     let cards: [(tag: String, title: String, hero: String, subtitle: String, lines: [(String, String)])] = [
       (
         tag: "素时账本 · \(periodLabel)复盘 1/4",
         title: "\(periodLabel)专注总览",
-        hero: totals.sampled ? durationText(totals.active) : "\(totals.operations) 次操作",
+        hero: totals.sampled ? durationText(totals.active) : (summary.focusSeconds > 0 ? durationText(summary.focusSeconds) : "安静起步"),
         subtitle: "所有记录仅在本机钥匙串加密保存，零云端上传",
         lines: [
-          ("活跃记录天数", "\(max(activeDays, totals.operations > 0 ? 1 : 0)) 天"),
+          ("活跃记录天数", "\(max(activeDays, (totals.operations > 0 || totals.active > 0) ? 1 : 0)) 天"),
           ("深度专注段数", "\(summary.focusBlocks.count) 段 · \(durationText(summary.focusSeconds))"),
-          ("应用切换节律", "\(summary.appSwitches) 次"),
+          ("最常投入领域", topCats.first?.key ?? "自由探索"),
         ]
       ),
       (
         tag: "素时账本 · \(periodLabel)复盘 2/4",
-        title: "你的黄金专注节律",
-        hero: summary.peak.map { String(format: "%02d:00–%02d:00", $0, ($0 + 1) % 24) } ?? "全天均衡",
-        subtitle: "找到最容易进入心流的黄金小时，把难事留给它",
-        lines: [
-          ("累计操作节奏", "\(totals.operations) 次"),
-          ("输入与剪贴板", "\(totals.sessions) 段输入 · \(totals.copies) 次复制"),
-          ("专注累计占比", totals.active > 0 ? "\(Int((Double(summary.focusSeconds) / Double(totals.active) * 100).rounded()))%" : "持续记录中"),
-        ]
+        title: "你的黄金心流时段",
+        hero: goldenWindow?.label ?? summary.peak.map { String(format: "%02d:00–%02d:00", $0, ($0 + 1) % 24) } ?? "全天均衡",
+        subtitle: "找到最容易进入心流的连续两小时，把难事留给它",
+        lines: card2Lines
       ),
       (
         tag: "素时账本 · \(periodLabel)复盘 3/4",

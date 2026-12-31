@@ -749,4 +749,50 @@ extension ActivityTests {
     SuiteEventReceiver.applyScenePreset("writer", broadcast: false)
     XCTAssertTrue(Settings.shared.acceptSuiteEvents)
   }
+
+  func testWave9GoldenHoursAndNarrativePostcard() throws {
+    let cal = Period.calendar
+    let baseDay = cal.startOfDay(for: Date())
+    func atHour(_ h: Int, seconds: Int) -> Activity {
+      let dt = cal.date(byAdding: .hour, value: h, to: baseDay)!
+      return Activity(
+        date: dt,
+        kind: .active,
+        app: "MarkWrite",
+        keys: 0,
+        seconds: seconds,
+        project: "",
+        note: ""
+      )
+    }
+
+    // 10:00 and 11:00 have the highest combined active focus (3000s + 3200s)
+    let rows = [
+      atHour(9, seconds: 600),
+      atHour(10, seconds: 3000),
+      atHour(11, seconds: 3200),
+      atHour(15, seconds: 1800),
+    ]
+    let summary = Summary(rows, rulesText: Settings.defaultCategoryRules)
+    let golden = try XCTUnwrap(GoldenHoursAnalyzer.best2HourWindow(from: summary))
+    XCTAssertEqual(golden.startHour, 10)
+    XCTAssertEqual(golden.endHour, 12)
+    XCTAssertEqual(golden.label, "10:00–12:00")
+    XCTAssertTrue(golden.adviceText.contains("10:00–12:00"))
+
+    let spec = WeeklyBrief.lastCompletedWeek()
+    let brief = WeeklyBrief.build(currentSummary: summary, priorSummary: Summary(), spec: spec)
+    XCTAssertTrue(brief.headline.contains("估算专注"))
+    XCTAssertFalse(brief.headline.contains("共 0 次操作"))
+
+    let report = Report(summary: summary, previous: Summary(), period: spec.current, priorPeriod: spec.prior)
+    let narrativeSeries = WeeklyPostcardRenderer.render4CardSeriesPNGs(
+      report: report,
+      period: .week,
+      narrativeMode: true,
+      markWriteWordsDelta: 1680
+    )
+    XCTAssertEqual(narrativeSeries.count, 4)
+    XCTAssertTrue(narrativeSeries.allSatisfy { [UInt8]($0.prefix(4)) == [0x89, 0x50, 0x4E, 0x47] && $0.count > 4096 })
+  }
 }
