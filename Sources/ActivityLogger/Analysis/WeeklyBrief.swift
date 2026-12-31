@@ -348,4 +348,156 @@ enum WeeklyPostcardRenderer {
 
     return rep.representation(using: .png, properties: [:])
   }
+
+  /// 生成 4 张 1080×1350（4:5）素瓷周期/年度复盘组图 PNG，适合朋友圈与小红书分享。
+  static func render4CardSeriesPNGs(report: Report, period: Period) -> [Data] {
+    let summary = report.summary
+    let totals = summary.totals
+    let periodLabel: String = {
+      switch period {
+      case .day: return "今日"
+      case .week: return "本周"
+      case .month: return "本月"
+      case .year: return "年度"
+      case .last7Days: return "近 7 天"
+      case .last30Days: return "近 30 天"
+      }
+    }()
+    let activeDays = summary.days.values.filter { $0.operations > 0 || $0.active > 0 }.count
+    let topCats = summary.categories
+      .sorted { ($0.value.active, $0.value.operations) > ($1.value.active, $1.value.operations) }
+      .prefix(4)
+    let topApps = Array(
+      summary.apps
+        .sorted { ($0.value.active, $0.value.operations) > ($1.value.active, $1.value.operations) }
+        .prefix(4)
+    )
+    let appLines: [(String, String)] = topApps.enumerated().map { idx, item in
+      let val = item.value.active > 0 ? durationText(item.value.active) : "\(item.value.operations) 次"
+      return ("\(idx + 1). \(item.key)", val)
+    }
+
+    let cards: [(tag: String, title: String, hero: String, subtitle: String, lines: [(String, String)])] = [
+      (
+        tag: "素时账本 · \(periodLabel)复盘 1/4",
+        title: "\(periodLabel)专注总览",
+        hero: totals.sampled ? durationText(totals.active) : "\(totals.operations) 次操作",
+        subtitle: "所有记录仅在本机钥匙串加密保存，零云端上传",
+        lines: [
+          ("活跃记录天数", "\(max(activeDays, totals.operations > 0 ? 1 : 0)) 天"),
+          ("深度专注段数", "\(summary.focusBlocks.count) 段 · \(durationText(summary.focusSeconds))"),
+          ("应用切换节律", "\(summary.appSwitches) 次"),
+        ]
+      ),
+      (
+        tag: "素时账本 · \(periodLabel)复盘 2/4",
+        title: "你的黄金专注节律",
+        hero: summary.peak.map { String(format: "%02d:00–%02d:00", $0, ($0 + 1) % 24) } ?? "全天均衡",
+        subtitle: "找到最容易进入心流的黄金小时，把难事留给它",
+        lines: [
+          ("累计操作节奏", "\(totals.operations) 次"),
+          ("输入与剪贴板", "\(totals.sessions) 段输入 · \(totals.copies) 次复制"),
+          ("专注累计占比", totals.active > 0 ? "\(Int((Double(summary.focusSeconds) / Double(totals.active) * 100).rounded()))%" : "持续记录中"),
+        ]
+      ),
+      (
+        tag: "素时账本 · \(periodLabel)复盘 3/4",
+        title: "最常陪伴的领域与工具",
+        hero: topCats.first?.key ?? topApps.first?.key ?? "安静起步",
+        subtitle: "不读取具体键入内容，仅按应用归类呈现投入分布",
+        lines: appLines.isEmpty ? [("暂无应用明细", "继续使用自动累计")] : appLines
+      ),
+      (
+        tag: "素时账本 · \(periodLabel)复盘 4/4",
+        title: "给这段时间的素瓷印章",
+        hero: "\(summary.focusBlocks.count) 段心流",
+        subtitle: "不必追赶别人的速度，认真度过的每一小时都算数",
+        lines: [
+          ("复盘周期", periodLabel),
+          ("数据归属", "100% 本机加密 · 开源永久免费"),
+          ("生态家族", "素序 · SuSuite（1 + 4）"),
+        ]
+      ),
+    ]
+
+    return cards.compactMap { card in
+      renderGenericPorcelainCard(
+        tag: card.tag,
+        title: card.title,
+        hero: card.hero,
+        subtitle: card.subtitle,
+        rows: card.lines
+      )
+    }
+  }
+
+  private static func renderGenericPorcelainCard(
+    tag: String,
+    title: String,
+    hero: String,
+    subtitle: String,
+    rows: [(String, String)]
+  ) -> Data? {
+    let width = 1080
+    let height = 1350
+    guard let rep = NSBitmapImageRep(
+      bitmapDataPlanes: nil,
+      pixelsWide: width,
+      pixelsHigh: height,
+      bitsPerSample: 8,
+      samplesPerPixel: 4,
+      hasAlpha: true,
+      isPlanar: false,
+      colorSpaceName: .deviceRGB,
+      bytesPerRow: 0,
+      bitsPerPixel: 0
+    ) else { return nil }
+    rep.size = NSSize(width: width, height: height)
+
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+    NSGraphicsContext.current = ctx
+
+    let porcelain = NSColor(calibratedRed: 0.969, green: 0.961, blue: 0.941, alpha: 1)
+    let surface = NSColor(calibratedRed: 0.937, green: 0.925, blue: 0.894, alpha: 1)
+    let ink = NSColor(calibratedRed: 0.106, green: 0.110, blue: 0.118, alpha: 1)
+    let inkSecondary = NSColor(calibratedRed: 0.361, green: 0.369, blue: 0.392, alpha: 1)
+    let pineJade = NSColor(calibratedRed: 0.118, green: 0.549, blue: 0.463, alpha: 1)
+    let rule = NSColor(calibratedRed: 0.106, green: 0.110, blue: 0.118, alpha: 0.10)
+
+    porcelain.setFill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
+
+    let outer = NSBezierPath(roundedRect: NSRect(x: 56, y: 56, width: width - 112, height: height - 112), xRadius: 28, yRadius: 28)
+    rule.setStroke()
+    outer.lineWidth = 2
+    outer.stroke()
+
+    func draw(_ s: String, x: CGFloat, topY: CGFloat, maxW: CGFloat, font: NSFont, color: NSColor) {
+      let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+      let rect = NSRect(x: x, y: CGFloat(height) - topY - 120, width: maxW, height: 120)
+      NSString(string: s).draw(in: rect, withAttributes: attrs)
+    }
+
+    pineJade.setFill()
+    NSRect(x: 112, y: height - 156, width: 64, height: 6).fill()
+    draw(tag, x: 112, topY: 186, maxW: 840, font: .systemFont(ofSize: 24, weight: .medium), color: pineJade)
+    draw(title, x: 112, topY: 240, maxW: 840, font: NSFont(name: "Songti SC", size: 54) ?? .systemFont(ofSize: 48, weight: .semibold), color: ink)
+    draw(hero, x: 112, topY: 368, maxW: 840, font: .monospacedDigitSystemFont(ofSize: 72, weight: .bold), color: pineJade)
+    draw(subtitle, x: 112, topY: 486, maxW: 840, font: .systemFont(ofSize: 24, weight: .regular), color: inkSecondary)
+
+    let cardRect = NSRect(x: 112, y: height - 990, width: width - 224, height: 410)
+    surface.setFill()
+    NSBezierPath(roundedRect: cardRect, xRadius: 20, yRadius: 20).fill()
+
+    for (idx, row) in rows.prefix(4).enumerated() {
+      let rowTop = 640 + CGFloat(idx) * 86
+      draw(row.0, x: 152, topY: rowTop, maxW: 360, font: .systemFont(ofSize: 24, weight: .regular), color: inkSecondary)
+      draw(row.1, x: 520, topY: rowTop, maxW: 410, font: .monospacedDigitSystemFont(ofSize: 25, weight: .semibold), color: ink)
+    }
+
+    draw("素序 · SuSuite · 素时账本", x: 112, topY: 1168, maxW: 840, font: .systemFont(ofSize: 21, weight: .medium), color: pineJade)
+    return rep.representation(using: .png, properties: [:])
+  }
 }

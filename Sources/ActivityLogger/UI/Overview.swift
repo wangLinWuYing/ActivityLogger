@@ -38,12 +38,19 @@ struct Overview: View {
         if isDay && settings.dailyFocusGoalMinutes > 0 {
           dailyFocusGoalBar
         }
-        HStack {
+        HStack(spacing: 8) {
           Spacer()
           Button {
             exportPeriodPostcard()
           } label: {
-            Label("导出当前周期明信片", systemImage: "photo.on.rectangle.angled")
+            Label("导出单张明信片", systemImage: "photo.on.rectangle.angled")
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+          Button {
+            export4CardSeries()
+          } label: {
+            Label("导出 4 张复盘组图", systemImage: "square.grid.2x2")
           }
           .buttonStyle(.bordered)
           .controlSize(.small)
@@ -295,6 +302,26 @@ struct Overview: View {
     panel.nameFieldStringValue = "素时明信片-\(period.rawValue).png"
     guard panel.runModal() == .OK, let url = panel.url else { return }
     try? data.write(to: url, options: .atomic)
+  }
+
+  private func export4CardSeries() {
+    let pages = WeeklyPostcardRenderer.render4CardSeriesPNGs(report: report, period: period)
+    guard !pages.isEmpty else { return }
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.canCreateDirectories = true
+    panel.prompt = "导出 4 张素瓷复盘组图到此文件夹"
+    guard panel.runModal() == .OK, let folder = panel.url else { return }
+    var firstURL: URL?
+    for (idx, data) in pages.enumerated() {
+      let dest = folder.appendingPathComponent("素时复盘-\(period.rawValue)-0\(idx + 1).png")
+      try? data.write(to: dest, options: .atomic)
+      if firstURL == nil { firstURL = dest }
+    }
+    if let firstURL {
+      NSWorkspace.shared.activateFileViewerSelecting([firstURL])
+    }
   }
 
   private func exportPostcard(_ brief: WeeklyBrief) {

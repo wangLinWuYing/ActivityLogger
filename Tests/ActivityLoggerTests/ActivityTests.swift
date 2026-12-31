@@ -724,6 +724,10 @@ extension ActivityTests {
     let periodPNG = try XCTUnwrap(WeeklyPostcardRenderer.renderReportPNG(report: report, period: .year))
     XCTAssertEqual([UInt8](periodPNG.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
 
+    let series = WeeklyPostcardRenderer.render4CardSeriesPNGs(report: report, period: .year)
+    XCTAssertEqual(series.count, 4)
+    XCTAssertTrue(series.allSatisfy { [UInt8]($0.prefix(4)) == [0x89, 0x50, 0x4E, 0x47] && $0.count > 4096 })
+
     // Desensitized AI weekly reflection payload must never leak private notes
     let reqData = try XCTUnwrap(brief.desensitizedReflectionRequestBody(model: "deepseek-chat"))
     let reqText = try XCTUnwrap(String(data: reqData, encoding: .utf8))
