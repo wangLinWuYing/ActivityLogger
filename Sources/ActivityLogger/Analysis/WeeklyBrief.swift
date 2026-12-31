@@ -109,9 +109,36 @@ struct WeeklyBrief: Equatable {
   }
 }
 
-/// 将脱敏后的周度节奏回顾渲染为素瓷 + 松烟青东方美学明信片 PNG（1080×1350），便于分享至朋友圈或小红书。
+/// 将脱敏后的周度或任意周期节奏回顾渲染为素瓷 + 松烟青东方美学明信片 PNG（1080×1350），便于分享至朋友圈或小红书。
 enum WeeklyPostcardRenderer {
-  static func renderPNG(brief: WeeklyBrief) -> Data? {
+  static func renderReportPNG(report: Report, period: Period) -> Data? {
+    let summary = report.summary
+    let syntheticBrief = WeeklyBrief(
+      weekKey: period.rawValue,
+      period: report.period,
+      priorPeriod: report.priorPeriod,
+      operations: summary.totals.operations,
+      priorOperations: report.previous.totals.operations,
+      activeSeconds: summary.totals.active,
+      focusBlockCount: summary.focusBlocks.count,
+      focusSeconds: summary.focusSeconds,
+      appSwitches: summary.appSwitches,
+      peakHour: summary.peak,
+      topCategory: summary.rankedCategories.first,
+      topApp: summary.rankedApps.first,
+      markdown: report.markdown
+    )
+    let title: String
+    switch period {
+    case .day: title = "今日专注足迹"
+    case .week, .last7Days: title = "一周专注足迹"
+    case .month, .last30Days: title = "本月专注足迹"
+    case .year: title = "年度专注足迹"
+    }
+    return renderPNG(brief: syntheticBrief, customTitle: title)
+  }
+
+  static func renderPNG(brief: WeeklyBrief, customTitle: String = "一周专注足迹") -> Data? {
     let width = 1080
     let height = 1350
     guard let rep = NSBitmapImageRep(
@@ -186,7 +213,7 @@ enum WeeklyPostcardRenderer {
 
     let serifTitle = NSFont(name: "Songti SC", size: 64) ?? NSFont.systemFont(ofSize: 56, weight: .semibold)
     drawText(
-      "一周专注足迹",
+      customTitle,
       x: 112, topY: 196, maxWidth: 840,
       font: serifTitle,
       color: ink

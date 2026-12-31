@@ -61,6 +61,13 @@ private struct GeneralSettingsTab: View {
 
       Section("免高危权限 · 轻量时间账本（推荐默认开启）") {
         Toggle("记录前台应用活跃与专注时长", isOn: $settings.recordDuration)
+        Picker("每日温和专注目标", selection: $settings.dailyFocusGoalMinutes) {
+          Text("关闭").tag(0)
+          Text("1 小时").tag(60)
+          Text("2 小时").tag(120)
+          Text("3 小时").tag(180)
+          Text("4 小时").tag(240)
+        }
         Text("仅记录前台应用切换与空闲间隔，不需要输入监控或辅助功能权限。暂停与休眠期间不补记。")
           .font(.caption).foregroundStyle(.secondary)
       }

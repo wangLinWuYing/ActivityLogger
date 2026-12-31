@@ -24,6 +24,7 @@ final class Settings: ObservableObject {
     static let dismissedWeeklyBriefKey = "dismissedWeeklyBriefKey"
     static let isPaused = "isPaused"
     static let launchAtLogin = "launchAtLogin"
+    static let dailyFocusGoalMinutes = "dailyFocusGoalMinutes"
   }
 
   static let defaultCategoryRules = """
@@ -167,6 +168,10 @@ final class Settings: ObservableObject {
   @Published var launchAtLogin: Bool {
     didSet { defaults.set(launchAtLogin, forKey: Keys.launchAtLogin) }
   }
+  /// 每日温和专注目标（分钟），0 表示隐藏
+  @Published var dailyFocusGoalMinutes: Int {
+    didSet { defaults.set(dailyFocusGoalMinutes, forKey: Keys.dailyFocusGoalMinutes) }
+  }
 
   var thresholdBytes: Int64 {
     Int64((min(1_000_000, max(1, thresholdMB)) * 1024 * 1024).rounded())
@@ -189,6 +194,7 @@ final class Settings: ObservableObject {
       Keys.syncSuiteAppearance: true,
       Keys.isPaused: false,
       Keys.launchAtLogin: false,
+      Keys.dailyFocusGoalMinutes: 120,
     ])
     self.defaults = d
 
@@ -213,6 +219,7 @@ final class Settings: ObservableObject {
     self.dismissedWeeklyBriefKey = d.string(forKey: Keys.dismissedWeeklyBriefKey) ?? ""
     self.isPaused = d.bool(forKey: Keys.isPaused)
     self.launchAtLogin = d.bool(forKey: Keys.launchAtLogin)
+    self.dailyFocusGoalMinutes = d.integer(forKey: Keys.dailyFocusGoalMinutes)
   }
 
   static func needsBackupReminder(

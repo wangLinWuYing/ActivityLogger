@@ -714,5 +714,14 @@ extension ActivityTests {
     let img = try XCTUnwrap(NSImage(data: pngData))
     XCTAssertEqual(Int(img.size.width), 1080)
     XCTAssertEqual(Int(img.size.height), 1350)
+
+    let report = Report(
+      summary: Summary(sampleRows, rulesText: Settings.defaultCategoryRules),
+      previous: Summary(),
+      period: spec.current,
+      priorPeriod: spec.prior
+    )
+    let periodPNG = try XCTUnwrap(WeeklyPostcardRenderer.renderReportPNG(report: report, period: .year))
+    XCTAssertEqual([UInt8](periodPNG.prefix(4)), [0x89, 0x50, 0x4E, 0x47])
   }
 }

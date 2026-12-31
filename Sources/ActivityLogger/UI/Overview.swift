@@ -35,6 +35,19 @@ struct Overview: View {
         if let brief = weeklyBrief {
           weeklyBriefCard(brief)
         }
+        if isDay && settings.dailyFocusGoalMinutes > 0 {
+          dailyFocusGoalBar
+        }
+        HStack {
+          Spacer()
+          Button {
+            exportPeriodPostcard()
+          } label: {
+            Label("导出当前周期明信片", systemImage: "photo.on.rectangle.angled")
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+        }
         HStack(spacing: 12) {
           metric(
             "操作总量", "\(totals.operations)", "上期 \(report.previous.totals.operations) 次",
@@ -236,6 +249,37 @@ struct Overview: View {
         }
       }.padding(20)
     }.background(Color(nsColor: .windowBackgroundColor))
+  }
+
+  private var dailyFocusGoalBar: some View {
+    let goalSeconds = max(60, settings.dailyFocusGoalMinutes * 60)
+    let achieved = max(summary.focusSeconds, totals.active)
+    let progress = min(1.0, Double(achieved) / Double(goalSeconds))
+    let pct = Int((progress * 100).rounded())
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Label("今日专注目标", systemImage: "leaf")
+          .font(.subheadline.weight(.medium))
+          .foregroundStyle(Self.pineJade)
+        Spacer()
+        Text("\(durationText(achieved)) / \(settings.dailyFocusGoalMinutes / 60) 小时 · \(pct)%")
+          .font(.caption.monospacedDigit())
+          .foregroundStyle(.secondary)
+      }
+      ProgressView(value: progress)
+        .tint(Self.pineJade)
+    }
+    .padding(12)
+    .background(Self.pineJade.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+  }
+
+  private func exportPeriodPostcard() {
+    guard let data = WeeklyPostcardRenderer.renderReportPNG(report: report, period: period) else { return }
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.png]
+    panel.nameFieldStringValue = "素时明信片-\(period.rawValue).png"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    try? data.write(to: url, options: .atomic)
   }
 
   private func exportPostcard(_ brief: WeeklyBrief) {
